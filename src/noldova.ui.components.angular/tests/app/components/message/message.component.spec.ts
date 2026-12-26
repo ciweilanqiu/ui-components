@@ -1207,6 +1207,153 @@ describe("MessageComponent", () => {
     expect([clipboard.texts, host.events]).toEqual([[], []]);
   });
 
+  it("ends a Copy that waits for its source when another message takes its place, which copies its own text and never the one before's", async () => {
+    const clipboard = new ClipboardWriterFixture();
+    TestBed.overrideProvider(ClipboardWriter, { useValue: clipboard });
+    let give: (text: string | null) => void = () => undefined;
+    const late = new Promise<string | null>(resolve => {
+      give = resolve;
+    });
+    await renderAsync(t => {
+      t.key.set("first");
+      t.copySource.set(() => late);
+    });
+    find(".nol-message-copy").click();
+    fixture.detectChanges();
+    const waiting = find(".nol-message-copy").getAttribute("aria-label");
+
+    host.key.set("second");
+    host.copySource.set(null);
+    host.copyText.set("The second text.");
+    fixture.detectChanges();
+    const replaced = [find(".nol-message-copy").getAttribute("aria-label"), find(".nol-message-copy").getAttribute("aria-busy")];
+    find(".nol-message-copy").click();
+    await DomChangeFixture.untilAsync(() => {
+      fixture.detectChanges();
+      expect(find(".nol-message-copy").getAttribute("aria-label")).toBe("Copied");
+    });
+    give("The first text.");
+    await late;
+    await Promise.resolve();
+    fixture.detectChanges();
+
+    expect([waiting, replaced]).toEqual(["Copying message…", ["Copy message", null]]);
+    expect([clipboard.texts, host.events]).toEqual([["The second text."], [["copied", "The second text."]]]);
+  });
+
+  it("ends a Copy that waits for its source for good when its message comes back after another one", async () => {
+    const clipboard = new ClipboardWriterFixture();
+    TestBed.overrideProvider(ClipboardWriter, { useValue: clipboard });
+    let give: (text: string | null) => void = () => undefined;
+    const late = new Promise<string | null>(resolve => {
+      give = resolve;
+    });
+    await renderAsync(t => {
+      t.key.set("first");
+      t.copySource.set(() => late);
+    });
+    find(".nol-message-copy").click();
+    for (const key of ["second", "first"]) {
+      host.key.set(key);
+      fixture.detectChanges();
+    }
+    give("The first text.");
+    await late;
+    await Promise.resolve();
+    fixture.detectChanges();
+
+    expect([clipboard.texts, host.events, find(".nol-message-copy").getAttribute("aria-label")]).toEqual([[], [], "Copy message"]);
+  });
+
+  it.each([
+    { order: "in order", ends: [0, 1] },
+    { order: "the other way round", ends: [1, 0] }
+  ])("tells the app of a text it copied though a second press fails, and shows how the second went, when they end $order", async ({ ends }) => {
+    const clipboard = new ClipboardWriterFixture();
+    TestBed.overrideProvider(ClipboardWriter, { useValue: clipboard });
+    const settle: ((isWritten: boolean) => void)[] = [];
+    const writes: Promise<boolean>[] = [];
+    clipboard.answer = () => {
+      const write = new Promise<boolean>(resolve => settle.push(resolve));
+      writes.push(write);
+      return write;
+    };
+    await renderAsync(t => t.copyText.set("The text."));
+    find(".nol-message-copy").click();
+    find(".nol-message-copy").click();
+    for (const at of ends) {
+      settle[at]?.(at === 0);
+      await writes[at];
+      await Promise.resolve();
+    }
+    await DomChangeFixture.untilAsync(() => {
+      fixture.detectChanges();
+      expect(find(".nol-message-copy").getAttribute("aria-label")).toBe("Couldn't copy");
+    });
+
+    expect([clipboard.texts, host.events]).toEqual([["The text.", "The text."], [["copied", "The text."]]]);
+  });
+
+  it("drops a text its source gives after the same message copied the text it holds itself", async () => {
+    const clipboard = new ClipboardWriterFixture();
+    TestBed.overrideProvider(ClipboardWriter, { useValue: clipboard });
+    let give: (text: string | null) => void = () => undefined;
+    const late = new Promise<string | null>(resolve => {
+      give = resolve;
+    });
+    await renderAsync(t => t.copySource.set(() => late));
+    find(".nol-message-copy").click();
+    host.copySource.set(null);
+    host.copyText.set("The whole text.");
+    fixture.detectChanges();
+    find(".nol-message-copy").click();
+    await DomChangeFixture.untilAsync(() => {
+      fixture.detectChanges();
+      expect(find(".nol-message-copy").getAttribute("aria-label")).toBe("Copied");
+    });
+    give("The late text.");
+    await late;
+    await Promise.resolve();
+
+    expect([clipboard.texts, host.events]).toEqual([["The whole text."], [["copied", "The whole text."]]]);
+  });
+
+  it("shows no Copied and no failure of the message before in the one that takes its place, but still reports the failure", async () => {
+    const errors: unknown[] = [];
+    const reported = new ChangeSignalFixture();
+    const failure = new Error("Not loaded.");
+    TestBed.overrideProvider(ErrorHandler, { useValue: { handleError: (error: unknown) => {
+      errors.push(error);
+      reported.fire();
+    } } });
+    TestBed.overrideProvider(ClipboardWriter, { useValue: new ClipboardWriterFixture() });
+    let refuse: (error: Error) => void = () => undefined;
+    await renderAsync(t => {
+      t.key.set("first");
+      t.copyText.set("The first text.");
+    });
+    find(".nol-message-copy").click();
+    await DomChangeFixture.untilAsync(() => {
+      fixture.detectChanges();
+      expect(find(".nol-message-copy").getAttribute("aria-label")).toBe("Copied");
+    });
+
+    host.key.set("second");
+    host.copySource.set(() => new Promise<string | null>((_, reject) => {
+      refuse = reject;
+    }));
+    fixture.detectChanges();
+    const second = find(".nol-message-copy").getAttribute("aria-label");
+    find(".nol-message-copy").click();
+    host.key.set("third");
+    fixture.detectChanges();
+    refuse(failure);
+    await reported.untilAsync(() => expect(errors).toEqual([failure]));
+    fixture.detectChanges();
+
+    expect([second, find(".nol-message-copy").getAttribute("aria-label")]).toEqual(["Copy message", "Copy message"]);
+  });
+
   it("shows a failure's icon, then its text, centred on one line, and Retry after the text only while something listens to retry, with no room held without it", async () => {
     AppearanceFixture.apply();
     const plain = TestBed.createComponent(MessageComponent);
