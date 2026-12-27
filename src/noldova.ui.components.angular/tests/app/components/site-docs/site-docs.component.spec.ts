@@ -7,7 +7,9 @@
  */
 
 import { type ComponentFixture, TestBed } from "@angular/core/testing";
-import { Router, provideRouter, withComponentInputBinding } from "@angular/router";
+import { By } from "@angular/platform-browser";
+import { type Route, Router, provideRouter, withComponentInputBinding } from "@angular/router";
+import { onTestFinished } from "vitest";
 import { userEvent } from "vitest/browser";
 
 import "@noldova/context.core";
@@ -15,6 +17,7 @@ import "@noldova/context.core";
 import { provideMarkdown } from "../../../../src/app/services/provide-markdown";
 import { DomFixture } from "../../../fixtures/dom.fixture";
 import { SiteDocsHostComponent } from "../../../fixtures/site-docs-host.component";
+import { SiteDocsReadyPageComponent } from "../../../fixtures/site-docs-ready-page.component";
 import { SiteDocsSampleFixture } from "../../../fixtures/site-docs-sample.fixture";
 import { SiteDocsFixture } from "../../../fixtures/site-docs.fixture";
 
@@ -137,6 +140,57 @@ describe("SiteDocsComponent", () => {
     const height = DomFixture.one(host, "nol-site-header").getBoundingClientRect().height + DomFixture.one(host, ".nol-site-docs-pages-bar").getBoundingClientRect().height;
 
     expect(root.style.getPropertyValue(SiteDocsFixture.HEADER_HEIGHT)).toBe(`${height}px`);
+  });
+
+  it("sets the header height before it first scrolls to a section that is there from the start", async () => {
+    const root = document.documentElement;
+    root.style.removeProperty(SiteDocsFixture.HEADER_HEIGHT);
+    const route: Route = { path: "ready", component: SiteDocsReadyPageComponent };
+    TestBed.configureTestingModule({ providers: [provideRouter([route], withComponentInputBinding()), provideMarkdown()] });
+    await TestBed.inject(Router).navigateByUrl(`/ready#${SiteDocsReadyPageComponent.FRAGMENT}`);
+    const fixture = TestBed.createComponent(SiteDocsHostComponent);
+    fixture.detectChanges();
+    const page = fixture.debugElement.query(By.directive(SiteDocsReadyPageComponent)).injector.get(SiteDocsReadyPageComponent);
+
+    expect(page.heights).not.toEqual([]);
+    expect(page.heights).not.toContain(String());
+  });
+
+  it("measures the header as folded when the window narrows, with no resize loop for the browser to report", async () => {
+    // The header also folds when fonts load. That can come before the sizes are observed and would hide the order this test is about.
+    // A listener that is there before the header's own keeps the event from it.
+    const hold = (event: Event): void => event.stopImmediatePropagation();
+    document.fonts.addEventListener("loadingdone", hold);
+    onTestFinished(() => document.fonts.removeEventListener("loadingdone", hold));
+    const host = DomFixture.host(await SiteDocsFixture.renderAsync(SiteDocsSampleFixture.LINK));
+    const header = DomFixture.one(host, "nol-site-header");
+    const bar = DomFixture.one(host, ".nol-site-docs-pages-bar");
+    const tall = document.head.appendChild(document.createElement("style"));
+    tall.textContent = "nol-site-header:not(.nol-site-header-collapsed) { padding-bottom: 1rem; }";
+    const wide = header.getBoundingClientRect().height;
+    let folded = wide;
+    const errors: string[] = [];
+    const keep = (event: ErrorEvent): void => {
+      errors.push(event.message);
+    };
+    window.addEventListener("error", keep);
+    try {
+      await SiteDocsFixture.viewAsync(SiteDocsFixture.PHONE_WIDTH, SiteDocsFixture.PHONE_HEIGHT);
+      await SiteDocsFixture.untilAsync(() => {
+        const headerHeight = header.getBoundingClientRect().height;
+        const barHeight = bar.getBoundingClientRect().height;
+        expect(barHeight).toBeGreaterThan(0);
+        expect(document.documentElement.style.getPropertyValue(SiteDocsFixture.HEADER_HEIGHT)).toBe(`${headerHeight + barHeight}px`);
+      });
+      folded = header.getBoundingClientRect().height;
+    }
+    finally {
+      window.removeEventListener("error", keep);
+      tall.remove();
+    }
+
+    expect(folded).toBeLessThan(wide);
+    expect(errors).toEqual([]);
   });
 
   it("takes the header height off the root when it goes", async () => {
