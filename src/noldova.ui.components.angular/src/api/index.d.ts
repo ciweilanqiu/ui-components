@@ -9015,6 +9015,26 @@ export declare class MenuBarItemComponent {
   public readonly label: InputSignal<string>;
 
   /**
+   * The letter or digit that opens the item's menu with Alt, such as `f` for
+   * Alt+F, or null, the default, for none. On Windows and Linux the bar
+   * underlines its first place in the label, whatever its case, while Alt
+   * alone is held or the keyboard is on the bar, and the item adds the key to
+   * its `aria-keyshortcuts`, after the app's own in {@link keyShortcuts}; on
+   * macOS it does neither.
+   * The app opens the menu itself on the key, such as with {@link MenuTriggerDirective.openFocusing}.
+   */
+  public readonly accessLetter: InputSignal<string | null>;
+
+  /**
+   * The app's own keys for the item, `aria-keyshortcuts`, such as `F10`, or
+   * null, the default, for none. The item puts the key of its
+   * {@link accessLetter} after them, unless they name it already. Give them as
+   * the attribute or bind `[aria-keyshortcuts]`: an item with an access letter
+   * overwrites what `[attr.aria-keyshortcuts]` binds.
+   */
+  public readonly keyShortcuts: InputSignal<string | null>;
+
+  /**
    * Creates the item, which Angular does for each `button[nol-menu-bar-item]`
    * element.
    *
