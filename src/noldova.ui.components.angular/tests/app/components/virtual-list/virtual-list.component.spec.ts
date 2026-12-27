@@ -2883,6 +2883,96 @@ describe("VirtualListComponent", () => {
       expect([isJumpShown(), article(isNewestFirst ? "item 0" : "item 999").getAttribute("aria-setsize")]).toEqual([false, "1002"]);
     });
 
+  for (const [order, latest] of [["an oldest-first", VirtualListEdge.End], ["a newest-first", VirtualListEdge.Start]] as const) {
+    it(`keeps the view where focus brings a row outside it in ${order} feed that follows its end, and takes back a later move that nothing asked for`, async () => {
+      await renderFeedAsync(numbered(1000), null, latest);
+      const isNewestFirst = latest === VirtualListEdge.Start;
+      const isShown = (row: HTMLElement): boolean => {
+        const [view, box] = [viewport().getBoundingClientRect(), row.getBoundingClientRect()];
+        return row.isConnected && box.bottom > view.top && box.top < view.bottom;
+      };
+      const rows = articles();
+      const row = DomFixture.present((isNewestFirst ? rows.at(-1) : rows[0]) ?? null);
+      const wasShown = isShown(row);
+
+      DomFixture.one(row, ".reply").focus();
+      const moved = Math.round(viewport().scrollTop);
+      await settleAsync();
+      await settleAsync();
+      const kept = [wasShown, isShown(row), Math.round(viewport().scrollTop) - moved, feed.positions.at(-1)?.isFollowing];
+      time.runFrames();
+      viewport().dispatchEvent(new WheelEvent("wheel"));
+      viewport().scrollTop = isNewestFirst ? 0 : viewport().scrollHeight;
+      await settleAsync();
+      viewport().dispatchEvent(new Event("scrollend"));
+      await settleAsync();
+      const end = Math.round(viewport().scrollTop);
+      viewport().scrollTop += isNewestFirst ? 60 : -60;
+      await settleAsync();
+
+      expect([kept, Math.round(viewport().scrollTop) - end, feed.positions.at(-1)?.isFollowing]).toEqual([[false, true, 0, false], 0, true]);
+    });
+
+    it(`goes back to the end of ${order} feed after a move that doesn't show what focus landed on`, async () => {
+      await renderFeedAsync(numbered(1000), null, latest);
+      const isNewestFirst = latest === VirtualListEdge.Start;
+      const before = Math.round(viewport().scrollTop);
+
+      DomFixture.one(article(isNewestFirst ? "item 0" : "item 999"), ".reply").focus({ preventScroll: true });
+      viewport().scrollTop += isNewestFirst ? 700 : -700;
+      await settleAsync();
+
+      expect([Math.round(viewport().scrollTop) - before, isJumpShown()]).toEqual([0, false]);
+    });
+
+    for (const isChangeFirst of [true, false])
+      for (const [size, words] of [["as tall as before", "news"], ["taller", "long ".repeat(60)]] as const)
+        it(`keeps what focus landed on in ${order} feed when its newest row is reported as changed right ${isChangeFirst ? "before" : "after"} the focus, ${size}`, async () => {
+          const source = numbered(1000);
+          await renderFeedAsync(source, null, latest);
+          const isNewestFirst = latest === VirtualListEdge.Start;
+          const newest = isNewestFirst ? 0 : 999;
+          const change = (): void => source.replace(newest, [`${words} ${newest}`]);
+          const rows = articles();
+          const control = DomFixture.one(DomFixture.present((isNewestFirst ? rows.at(-1) : rows[0]) ?? null), ".reply");
+          const isShown = (): boolean => {
+            const [view, box] = [viewport().getBoundingClientRect(), control.getBoundingClientRect()];
+            return control.isConnected && box.top >= view.top - 1 && box.bottom <= view.bottom + 1;
+          };
+          const wasShown = isShown();
+
+          if (isChangeFirst)
+            change();
+          control.focus();
+          const at = control.getBoundingClientRect().top;
+          if (!isChangeFirst)
+            change();
+          await settleAsync();
+          await settleAsync();
+
+          expect([wasShown, isShown(), Math.round(control.getBoundingClientRect().top - at), feed.positions.at(-1)?.isFollowing]).toEqual([false, true, 0, false]);
+        });
+  }
+
+  it("goes back to the end of a following feed when the browser clamps its scroll by more than the follow's reach, the content grows back before the clamp's scroll event, and focus landed on a control already in view", async () => {
+    await renderFeedAsync(numbered(1000));
+    const rows = DomFixture.one(element(), ".nol-virtual-list-rows");
+    const end = viewport().scrollTop;
+    const isWhole = (row: HTMLElement): boolean => row.getBoundingClientRect().top >= viewport().getBoundingClientRect().top;
+    const control = DomFixture.one(DomFixture.present(articles().find(isWhole) ?? null), ".reply");
+
+    control.focus({ preventScroll: true });
+    Object.assign(rows.style, { boxSizing: "border-box", height: `${rows.offsetHeight - 150}px`, overflow: "hidden" });
+    const clamped = end - viewport().scrollTop;
+    Object.assign(rows.style, { boxSizing: String.empty, height: String.empty, overflow: String.empty });
+    viewport().dispatchEvent(new Event("scroll"));
+    const box = control.getBoundingClientRect();
+    const isInView = box.top < viewport().getBoundingClientRect().bottom;
+    await settleAsync();
+
+    expect([Math.round(clamped), isInView, Math.round(fromEnd()), isJumpShown()]).toEqual([150, true, 0, false]);
+  });
+
   for (const [order, latest] of [["an oldest-first", VirtualListEdge.End], ["a newest-first", VirtualListEdge.Start]] as const)
     for (const [name, input] of [["wheel", (): Event => new WheelEvent("wheel")], ["key", (): Event => new KeyboardEvent("keydown", { key: "Shift" })],
       ["pointer", (): Event => new PointerEvent("pointerdown", { bubbles: true })], ["touch", (): Event => new Event("touchstart")]] as const)

@@ -41,6 +41,7 @@ import { VirtualListAnchor } from "../../models/virtual-list-anchor.js";
 import { VirtualListChoice } from "../../models/virtual-list-choice.js";
 import { VirtualListDrag } from "../../models/virtual-list-drag.js";
 import { VirtualListDragRow } from "../../models/virtual-list-drag-row.js";
+import { VirtualListFocusPlace } from "../../models/virtual-list-focus-place.js";
 import { VirtualListGap } from "../../models/virtual-list-gap.js";
 import { VirtualListPace } from "../../models/virtual-list-pace.js";
 import { VirtualListJump } from "../../models/virtual-list-jump.js";
@@ -130,6 +131,10 @@ export class VirtualListComponent<T> {
   private pressedTop: number = 0;
   private isClickStopped: boolean = false;
   private endClickHold: (() => void) | null = null;
+  // What focus landed on outside the view, until the frame after, by which the scroll that brings it into view has told of itself. Its place is taken
+  // with the focus, since a row above that a render makes taller moves it before the list hears of that scroll.
+  private focused: VirtualListFocusPlace | null = null;
+  private endFocusHold: (() => void) | null = null;
   private isPlaced: boolean = false;
   // Whether the place asked for may still be a feed's end, which the feed then follows: until the place's own row is measured, or can't be, and then only
   // while the place stays within the follow's reach of that end. The rows beside it never count, read or not. From then on a held row is let go by the
@@ -354,6 +359,7 @@ export class VirtualListComponent<T> {
       this.pressing.abort();
       this.inputs.abort();
       this.endClickHold?.();
+      this.endFocusHold?.();
       this.rest.end();
       this.endRelease?.();
       this.opening.end();
@@ -650,6 +656,8 @@ export class VirtualListComponent<T> {
       this.isPointerFocused.set(this.isPointing);
     }
     this.isPointing = false;
+    if (this.isFollowing() && event.target instanceof Element && this.list().nativeElement.contains(event.target))
+      this.holdFocused(event.target);
   }
 
   protected leave(event: FocusEvent): void {
@@ -1557,7 +1565,36 @@ export class VirtualListComponent<T> {
   }
 
   private isUnprompted(moved: number): boolean {
-    return !this.hasPersonInput && (this.isLatestAtStart() ? moved > 0 : moved < 0) && this.isFeed() && this.isFollowing() && Object.isNull(this.heldHeight());
+    return !this.hasPersonInput && (this.isLatestAtStart() ? moved > 0 : moved < 0) && this.isFeed() && this.isFollowing() && Object.isNull(this.heldHeight())
+      && !this.isFocusedShown();
+  }
+
+  // Whether the view moved to show what focus just landed on, as when a screen reader or an app focuses a control in a row outside the view: that move
+  // is made for the reader, so a feed that follows its end keeps it.
+  private isFocusedShown(): boolean {
+    if (Object.isNull(this.focused))
+      return false;
+    const viewport = this.viewport().nativeElement;
+    return this.focused.isShown(viewport.scrollTop, viewport.clientHeight);
+  }
+
+  // What is whole in view where the list last saw the view needs no move to show, so a move that comes with its focus is the browser's, as a clamp is.
+  private holdFocused(target: Element): void {
+    this.endFocusHold?.();
+    this.endFocusHold = null;
+    this.focused = null;
+    const viewport = this.viewport().nativeElement;
+    const zoom = ElementZoom.of(viewport);
+    const box = target.getBoundingClientRect();
+    const top = (box.top - viewport.getBoundingClientRect().top) / zoom + viewport.scrollTop;
+    const place = new VirtualListFocusPlace(top, top + box.height / zoom);
+    if (place.isWhole(this.domTop, viewport.clientHeight))
+      return;
+    this.focused = place;
+    this.endFocusHold = this.timeSource.frame(() => {
+      this.endFocusHold = null;
+      this.focused = null;
+    });
   }
 
   private answered(event: Event): void {
@@ -1816,9 +1853,10 @@ export class VirtualListComponent<T> {
   }
 
   // The browser tells of a scroll only at its next frame. A person's, made after the list worked out the place it is about to write, would be lost
-  // under that write, so the list takes it first, as if told. A move with no one's input can be the browser's clamp, which the write answers.
+  // under that write, so the list takes it first, as if told, and so it does a move that shows what focus landed on. Any other move with no one's input
+  // can be the browser's clamp, which the write answers.
   private hearMove(): void {
-    if (this.hasPersonInput && !Object.isNull(this.pendingTop) && this.isMovedOn())
+    if (!Object.isNull(this.pendingTop) && this.isMovedOn() && (this.hasPersonInput || this.isFocusedShown()))
       this.onScroll();
   }
 
