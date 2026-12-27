@@ -12,7 +12,9 @@ import { TestBed } from "@angular/core/testing";
 import { AvatarInitialsFitter } from "../../../../src/app/components/avatar/avatar-initials-fitter";
 import { DocumentTokens } from "../../../../src/app/models/document-tokens";
 import { ResizeTokens } from "../../../../src/app/models/resize-tokens";
+import { LayerMoves } from "../../../../src/app/services/layer-moves";
 import { DomChangeFixture } from "../../../fixtures/dom-change.fixture";
+import { FrameOverlayLayerFixture } from "../../../fixtures/frame-overlay-layer.fixture";
 import { NoCanvasContextsFixture } from "../../../fixtures/no-canvas-contexts.fixture";
 import type { TrackedResizeObserverFixture } from "../../../fixtures/tracked-resize-observer.fixture";
 import { TrackingResizeObserversFixture } from "../../../fixtures/tracking-resize-observers.fixture";
@@ -152,6 +154,21 @@ describe("AvatarInitialsFitter", () => {
     observer().callback(entries, observer());
 
     expect([entries.map(t => t.target), letters.style.transform]).toEqual([[other], ""]);
+  });
+
+  it("watches an avatar that moved into another document with that document's observer, and leaves the others with theirs", () => {
+    const layer = new FrameOverlayLayerFixture();
+    const { host: moved, letters: movedLetters } = draw(24, "WWW");
+    const { host: staying, letters: stayingLetters } = draw(24, "WWW");
+    fitter().watch(moved, movedLetters);
+    fitter().watch(staying, stayingLetters);
+
+    layer.document.body.append(moved);
+    TestBed.inject(LayerMoves).tell(moved);
+
+    expect(observers.made.map(t => t.unobserved)).toEqual([[moved, movedLetters], []]);
+    TestBed.resetTestingModule();
+    expect(observers.made.map(t => t.disconnects)).toEqual([1, 1]);
   });
 
   it("starts no resize observer on the server platform, as when a page is prerendered", () => {

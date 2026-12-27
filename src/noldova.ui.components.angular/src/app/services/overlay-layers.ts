@@ -13,19 +13,22 @@ import "@noldova/context.core";
 import type { IOverlayLayer } from "../interfaces/i-overlay-layer.js";
 import type { ITimeSource } from "../interfaces/i-time-source.js";
 import { LayerEvents } from "./layer-events.js";
+import type { LayerMoves } from "./layer-moves.js";
 import { LayeredPane } from "./layered-pane.js";
 
 export class OverlayLayers {
   public readonly layer: IOverlayLayer;
   private readonly document: Document;
   private readonly timeSource: ITimeSource;
+  private readonly moves: LayerMoves;
   private readonly panes: Set<LayeredPane> = new Set();
   private events: LayerEvents | null = null;
 
-  public constructor(layer: IOverlayLayer, document: Document, timeSource: ITimeSource) {
+  public constructor(layer: IOverlayLayer, document: Document, timeSource: ITimeSource, moves: LayerMoves) {
     this.layer = layer;
     this.document = document;
     this.timeSource = timeSource;
+    this.moves = moves;
   }
 
   public paneOf(overlay: OverlayRef, takesFocus: boolean, moved: () => void): LayeredPane {
@@ -43,6 +46,10 @@ export class OverlayLayers {
       return box;
     const corner = this.cornerIn(element.ownerDocument);
     return new DOMRect(box.left - corner.left, box.top - corner.top, box.width, box.height);
+  }
+
+  public tellMoved(moved: Element): void {
+    this.moves.tell(moved);
   }
 
   public open(pane: LayeredPane): void {
