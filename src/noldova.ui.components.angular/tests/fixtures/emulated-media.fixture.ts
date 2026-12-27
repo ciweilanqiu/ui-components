@@ -9,6 +9,8 @@
 import type {} from "@vitest/browser-playwright";
 import { cdp } from "vitest/browser";
 
+import { KitStylesheetFixture } from "../../src/testing/services/kit-stylesheet-fixture";
+
 export class EmulatedMediaFixture {
   private static readonly PLAYWRIGHT_DEFAULTS: ReadonlyMap<string, string> = new Map([["prefers-reduced-motion", "no-preference"],
     ["forced-colors", "none"], ["prefers-color-scheme", "light"], ["prefers-contrast", "no-preference"],
@@ -30,7 +32,10 @@ export class EmulatedMediaFixture {
     return EmulatedMediaFixture.sendAsync();
   }
 
-  private static sendAsync(): Promise<unknown> {
-    return cdp().send("Emulation.setEmulatedMedia", { features: [...EmulatedMediaFixture.features].map(([name, value]) => ({ name, value })) });
+  // A change of media makes the browser set the page's stylesheets up again, with new font faces that hold no font yet. Text is then drawn in the
+  // system's font until each font is back, mostly at once from the browser's cache, but not always. So every font is loaded again here.
+  private static async sendAsync(): Promise<void> {
+    await cdp().send("Emulation.setEmulatedMedia", { features: [...EmulatedMediaFixture.features].map(([name, value]) => ({ name, value })) });
+    await KitStylesheetFixture.ensureAsync();
   }
 }
