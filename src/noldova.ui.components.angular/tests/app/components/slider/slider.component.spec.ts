@@ -121,6 +121,66 @@ describe("SliderComponent", () => {
     AppearanceFixture.expectPixels(SliderFixture.center(view.thumb().getBoundingClientRect()), SliderFixture.center(view.track().getBoundingClientRect()) + view.track().getBoundingClientRect().width * (6 / 9 - 0.5));
   });
 
+  it("ends its track at a decimal maximum its steps reach, and below one they pass", async () => {
+    view = new SliderFixture();
+    const ends: (string | null)[] = [];
+    const measure = (least: number, most: number, step: number): void => {
+      view.update(() => {
+        view.host.min.set(least);
+        view.host.max.set(most);
+        view.host.step.set(step);
+      });
+      ends.push(view.thumb().getAttribute("aria-valuemax"));
+    };
+    measure(0, 0.3, 0.1);
+    measure(0, 0.35, 0.1);
+    measure(0, 0.7, 0.1);
+    measure(0.1, 0.4, 0.1);
+    measure(-0.3, 0, 0.1);
+    measure(0, 1.1, 0.05);
+    measure(0, 4.35, 0.01);
+    measure(0, 0.3, 0.1);
+    view.update(() => view.host.value.set(0));
+    view.thumb().focus();
+    const chosen = await view.pressAsync(["End"]);
+
+    expect([ends, chosen]).toEqual([["0.3", "0.3", "0.7", "0.4", "0", "1.1", "4.35", "0.3"], [0.3]]);
+  });
+
+  it("reaches and writes the end of a range whose numbers are written with an exponent, by key and by a drag", async () => {
+    view = new SliderFixture();
+    view.holdCapture();
+    const ends: unknown[] = [];
+    for (const { least, most } of [{ least: 0, most: 3e-7 }, { least: 0, most: 3.5e-7 }, { least: 1.5e-7, most: 4.5e-7 }]) {
+      view.update(() => {
+        view.host.min.set(least);
+        view.host.max.set(most);
+        view.host.step.set(1e-7);
+        view.host.value.set(least);
+      });
+      view.thumb().focus();
+      const chosen = await view.pressAsync(["ArrowRight", "End"]);
+      view.update(() => view.host.value.set(least));
+      const box = view.track().getBoundingClientRect();
+      view.pointer("pointerdown", box.right - 1);
+      view.pointer("pointerup", box.right - 1);
+      ends.push([...chosen, view.host.value(), view.thumb().getAttribute("aria-valuemax"), view.shownText().textContent.trim()]);
+    }
+
+    expect(ends).toEqual([[1e-7, 3e-7, 3e-7, "3e-7", "0.0000003"], [1e-7, 3e-7, 3e-7, "3e-7", "0.0000003"], [2.5e-7, 4.5e-7, 4.5e-7, "4.5e-7", "0.00000045"]]);
+  });
+
+  it("counts at most the decimals a number can be written with", () => {
+    view = new SliderFixture();
+    view.update(() => {
+      view.host.min.set(0);
+      view.host.step.set(1e-150);
+      view.host.value.set(0);
+    });
+
+    expect(view.state()).toEqual(["0", "0", "0"]);
+  });
+
   it("keeps decimal steps exact and writes as many decimals as its step has", async () => {
     view = new SliderFixture();
     view.update(() => {
@@ -192,6 +252,43 @@ describe("SliderComponent", () => {
 
     expect([keys, view.host.value(), view.thumb().getAttribute("aria-disabled"), view.thumb().tabIndex, document.activeElement === view.thumb()]).toEqual([[50, 50], 50, "true", 0, true]);
     expect([getComputedStyle(view.track()).opacity, getComputedStyle(view.valueText()).opacity, getComputedStyle(view.track()).cursor]).toEqual(["0.5", "0.5", "default"]);
+  });
+
+  it("ends a drag once it is disabled, and doesn't take it up again once it is enabled", () => {
+    view = new SliderFixture();
+    view.holdCapture();
+    const box = view.track().getBoundingClientRect();
+    const isPressed = (): boolean => view.slider().classList.contains("nol-slider-pressed");
+    view.pointer("pointerdown", box.left + box.width * 0.3);
+    const dragged = [view.host.value(), isPressed()];
+    view.update(() => view.host.disabled.set(true));
+    view.pointer("pointermove", box.left + box.width * 0.8);
+    const disabled = [view.host.value(), isPressed()];
+    view.update(() => view.host.disabled.set(false));
+    view.pointer("pointermove", box.left + box.width * 0.6);
+
+    expect([dragged, disabled, view.host.value()]).toEqual([[30, true], [30, false], 30]);
+  });
+
+  it.each(["focus", "value"])("starts no drag when its app disables it at once on the press's %s", async cause => {
+    view = new SliderFixture();
+    view.holdCapture();
+    const disable = (): void => view.update(() => view.host.disabled.set(true));
+    if (cause === "focus")
+      view.thumb().addEventListener("focus", disable, { once: true });
+    else
+      view.component().value.subscribe(disable);
+    const box = view.track().getBoundingClientRect();
+    const read = (): unknown[] => [view.host.value(), view.slider().classList.contains("nol-slider-pressed")];
+    view.pointer("pointerdown", box.left + box.width * 0.3);
+    const pressed = read();
+    view.pointer("pointermove", box.left + box.width * 0.8);
+    const moved = read();
+    view.update(() => view.host.disabled.set(false));
+    view.pointer("pointermove", box.left + box.width * 0.6);
+
+    const value = cause === "focus" ? 50 : 30;
+    expect([pressed, moved, read()]).toEqual([[value, false], [value, false], [value, false]]);
   });
 
   it("reports a touch when the focus leaves it, for nothing or for another element", async () => {
