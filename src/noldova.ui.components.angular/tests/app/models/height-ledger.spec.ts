@@ -82,6 +82,33 @@ describe("HeightLedger", () => {
     expect([estimated, ends]).toEqual([40, [559, 559, 549]]);
   });
 
+  it("expects the estimate of a row until one that takes space is measured, then their mean, and a measured row's own height", () => {
+    const ledger = new HeightLedger(4, 100);
+    ledger.measure(0, 0);
+    const estimated = ledger.expectedOf(3);
+    ledger.measure(1, 30);
+    ledger.measure(2, 50);
+
+    expect([estimated, ledger.expectedOf(0), ledger.expectedOf(1), ledger.expectedOf(3)]).toEqual([100, 0, 30, 40]);
+  });
+
+  it("reaches past hidden rows by the estimate while no measured row takes space", () => {
+    const ledger = new HeightLedger(1000, 100);
+    ledger.measure(998, 0);
+    ledger.measure(999, 0);
+
+    const range = ledger.renderRangeFor(ledger.total - 300, 300, 400, 400, () => null, true);
+    expect([range.start, range.end]).toEqual([991, 1000]);
+  });
+
+  it("fills a view held at the end of the rows from that end, by the measured rows' mean height", () => {
+    const ledger = new HeightLedger(100, 100);
+    ledger.measure(99, 20);
+    const top = ledger.total - 100;
+
+    expect([ledger.renderRangeFor(top, 100, 0), ledger.renderRangeFor(top, 100, 0, 0, () => null, true)].map(t => [t.start, t.end])).toEqual([[98, 100], [95, 100]]);
+  });
+
   it("takes a margin of its own for each side of the view, over measured rows and over rows not yet measured", () => {
     const ledger = new HeightLedger(100, 100);
     const unmeasured = [ledger.rangeFor(1500, 100, 100, 450), ledger.renderRangeFor(1500, 100, 450, 100)];
@@ -208,12 +235,17 @@ describe("HeightLedger", () => {
     expect([kept, moved, back, placesOf()]).toEqual([[340, 100, 99.75, 100], [540, 100, 100, 99.75], [340, 100, 99.75, 100], [240.25, 100, 40.25, 100]]);
   });
 
-  it("leaves the total as it is for a measured row", () => {
-    const ledger = new HeightLedger(2, 100);
-    ledger.measure(0, 40.25);
-    ledger.level(0, 0);
+  it("keeps the total's part of a pixel in the last row not measured before measured ones, and above the first row when all are measured", () => {
+    const ledger = new HeightLedger(4, 100);
+    ledger.measure(1, 0);
+    ledger.measure(2, 0);
+    ledger.measure(3, 40.25);
+    ledger.level(2, 0);
+    const before = [ledger.total, ledger.heightOf(0), ledger.heightOf(2)];
+    ledger.measure(0, 60);
+    ledger.level(2, 0);
 
-    expect([ledger.total, ledger.heightOf(0)]).toEqual([140.25, 40.25]);
+    expect([before, [ledger.total, ledger.offsetOf(0), ledger.heightOf(0)]]).toEqual([[140, 99.75, 0], [101, 0.75, 60]]);
   });
 
   it("keeps the total's part of a pixel in a space above the first row, until it is leveled again or every row goes", () => {

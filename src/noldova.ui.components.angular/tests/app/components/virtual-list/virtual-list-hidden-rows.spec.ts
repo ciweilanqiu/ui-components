@@ -8,6 +8,7 @@
 
 import { Component, signal, viewChild } from "@angular/core";
 import { type ComponentFixture, TestBed } from "@angular/core/testing";
+import { onTestFinished } from "vitest";
 
 import { VirtualListComponent } from "../../../../src/app/components/virtual-list/virtual-list.component";
 import { VirtualRowDirective } from "../../../../src/app/components/virtual-list/virtual-row.directive";
@@ -38,25 +39,57 @@ class KnownVirtualListSource extends ArrayVirtualListSource<string> {
   }
 }
 
+// A source that has only its newest rows at hand, as a long chat has, and notes where each read of the others starts.
+class RecentVirtualListSource extends ArrayVirtualListSource<string> {
+  private readonly known: readonly string[];
+
+  public readonly starts: number[] = [];
+
+  public constructor(known: readonly string[]) {
+    super(known, t => t, 160);
+    this.known = known;
+  }
+
+  public override knownAt(index: number): string | undefined {
+    return index < count - 50 ? undefined : this.known[index];
+  }
+
+  public override readAsync(start: number, end: number): Promise<readonly string[]> {
+    this.starts.push(start);
+    return super.readAsync(start, end);
+  }
+}
+
 // A chat's feed of rows 60 px high in a view 600 px high. Each hundred rows are a group folded to its last row until it is opened.
 @Component({
   imports: [VirtualListComponent, VirtualRowDirective],
   template: `
-    <nol-virtual-list label="Messages" [kind]="kind" [viewFirst]="true" [position]="position()" [source]="source()">
+    <nol-virtual-list label="Messages" [kind]="kind" [viewFirst]="viewFirst()" [position]="position()" [source]="source()">
       <ng-template [nolVirtualRow]="source()" [nolVirtualRowHidden]="hidden()" let-item>
-        <div class="message">{{ item }}</div>
+        <div class="message">{{ drawn(item) }}</div>
       </ng-template>
     </nol-virtual-list>
   `,
-  styles: "nol-virtual-list { width: 400px; height: 600px; --nol-virtual-list-slot-gap: 0px; } .message { box-sizing: border-box; height: 60px; overflow: hidden; }"
+  styles: "nol-virtual-list { width: 400px; height: 600px; --nol-virtual-list-slot-gap: 0px; } .message { box-sizing: border-box; height: var(--message-height, 60px); overflow: hidden; }"
 })
 class FoldedFeedHostComponent {
   public readonly list = viewChild.required<VirtualListComponent<string>>(VirtualListComponent);
   public readonly kind: VirtualListKind = VirtualListKind.Feed;
-  public readonly source = signal<KnownVirtualListSource | GatedVirtualListSource>(
+  public readonly source = signal<KnownVirtualListSource | RecentVirtualListSource | GatedVirtualListSource>(
     new KnownVirtualListSource(Array.from({ length: count }, (_, t) => String(t))));
+  public readonly viewFirst = signal(true);
   public readonly position = signal<VirtualListPosition | null>(null);
   public readonly hidden = signal<(item: string) => boolean>(FoldedFeedHostComponent.foldedBut(null));
+
+  // The rows of each pass the list drew, a new one starting once a row is drawn again.
+  public readonly passes: Set<number>[] = [new Set()];
+
+  protected drawn(item: string): string {
+    if (this.passes.at(-1)?.has(Number(item)) === true)
+      this.passes.push(new Set());
+    this.passes.at(-1)?.add(Number(item));
+    return item;
+  }
 
   // Hides every row but the last of its group, in all groups but the opened one.
   public static foldedBut(opened: number | null): (item: string) => boolean {
@@ -120,6 +153,52 @@ describe("VirtualListComponent with rows it knows are hidden", () => {
 
     expect([...made].sort((a, b) => a - b)).toEqual([99, 199, 299, 399, 499, 599, 699, 799, 899, 999]);
     expect([shown(), viewport().scrollHeight]).toEqual([Array.from({ length: 10 }, (_, t) => `${t * groupSize + 99}@${t * height}`), 600]);
+  });
+
+  // The passes that drew other rows than the one before, each as far as it goes.
+  function drawnInPasses(): number[][] {
+    const passes = page.passes.map(t => [...t].sort((a, b) => a - b));
+    return passes.filter((t, index) => t.join() !== passes[index - 1]?.join());
+  }
+
+  async function openTallAsync(position: VirtualListPosition | null): Promise<void> {
+    document.documentElement.style.setProperty("--message-height", "200px");
+    onTestFinished(() => { document.documentElement.style.removeProperty("--message-height"); });
+    await openAsync(position);
+  }
+
+  it("draws the rows in view in the first pass as it opens at the end, with the hidden rows between them left out", async () => {
+    await openTallAsync(null);
+
+    expect(drawnInPasses()[0]).toEqual(expect.arrayContaining([799, 899, 999]));
+  });
+
+  it("draws only its row before it knows the view's height as it opens between hidden rows, and all rows in view in the next pass", async () => {
+    await openTallAsync(new VirtualListPosition(499, null, 0));
+
+    expect(drawnInPasses().slice(0, 2)).toEqual([[499], expect.arrayContaining([499, 599, 699])]);
+  });
+
+  it("fills the view from the end in the second pass once it knows that the rows there are lower than estimated", async () => {
+    await openAsync(null, 9);
+
+    expect(shown().at(-1)).toBe("999@540");
+    expect(drawnInPasses()[1]).toEqual(expect.arrayContaining(Array.from({ length: 10 }, (_, t) => 990 + t)));
+  });
+
+  // The rows at hand don't fill the view and its margin, so the list reaches for rows it knows nothing of before it has measured one that takes space.
+  it("reads and draws only the rows near its end as it opens over a source with only its newest rows at hand, most of them hidden", async () => {
+    fixture = TestBed.createComponent(FoldedFeedHostComponent);
+    page = fixture.componentInstance;
+    const source = new RecentVirtualListSource(Array.from({ length: count }, (_, t) => String(t)));
+    page.source.set(source);
+    page.viewFirst.set(false);
+    page.hidden.set(t => Number(t) % 10 !== 9);
+    watcher.observe(DomFixture.host(fixture), { childList: true, subtree: true });
+    await settleAsync();
+
+    expect(shown()).toEqual(Array.from({ length: 10 }, (_, t) => `${909 + 10 * t}@${t * height}`));
+    expect([source.starts[0], made.size < 300]).toEqual([900, true]);
   });
 
   it("draws a row whose item isn't loaded, and leaves it out only once its item says it is hidden", async () => {
