@@ -158,6 +158,8 @@ export class VirtualListComponent<T> {
   private partGap: number = 0;
   private align: VirtualListAlign | null = null;
   private domTop: number = 0;
+  // Where the list's own scroll left the view it marked as scrolling, until the browser tells of that scroll.
+  private markedTop: number | null = null;
   // A clamp taken while following a feed's end, which the checker looks at again once the frame is laid out.
   private isClampFollowed: boolean = false;
   // A clamp of the view or of the list's own write while following no end, until the list has put the row it holds back where it was: the measure of the
@@ -528,8 +530,10 @@ export class VirtualListComponent<T> {
   }
 
   protected onScroll(): void {
-    this.isScrolling.set(true);
     const viewport = this.viewport().nativeElement;
+    if (viewport.scrollTop !== this.markedTop)
+      this.isScrolling.set(true);
+    this.markedTop = null;
     this.keepClamp(viewport);
     const top = viewport.scrollTop;
     const moved = top - this.domTop;
@@ -578,8 +582,7 @@ export class VirtualListComponent<T> {
       const end = this.endReached(viewport, top);
       this.shift.set(0);
       this.padRows();
-      viewport.scrollTop = end;
-      this.domTop = viewport.scrollTop;
+      this.writeScroll(viewport, end);
     }
     const at = this.domTop + this.shift();
     if (Math.abs(at - this.scrollTop()) < 1)
@@ -1826,9 +1829,20 @@ export class VirtualListComponent<T> {
     if (Object.isNull(this.pendingTop) || Math.abs(viewport.scrollTop - this.pendingTop) < 1)
       return;
     const wanted = this.pendingTop;
-    viewport.scrollTop = wanted;
-    this.domTop = viewport.scrollTop;
+    this.writeScroll(viewport, wanted);
     this.keepRest(viewport, wanted, this.range().top);
+  }
+
+  // The browser tells of the list's own scroll only a frame later, after the rows drawn with it are styled, so a scroll that moves the view marks it
+  // here, or each of those rows would be styled a second time. That event then marks nothing, since the pointer can have moved since.
+  private writeScroll(viewport: HTMLElement, top: number): void {
+    const before = viewport.scrollTop;
+    viewport.scrollTop = top;
+    this.domTop = viewport.scrollTop;
+    if (this.domTop === before)
+      return;
+    this.markedTop = this.domTop;
+    this.isScrolling.set(true);
   }
 
   // The browser scrolls to whole pixels of the screen and drops the rest of the place it is given, and each write would move the rows by such a rest.
@@ -1980,8 +1994,7 @@ export class VirtualListComponent<T> {
     if (Object.isNull(this.heldHeight()) && !this.isGestureMoving) {
       this.shift.set(0);
       this.padRowsWithoutBinding(ledger.offsetOf(start));
-      viewport.scrollTop = top;
-      this.domTop = viewport.scrollTop;
+      this.writeScroll(viewport, top);
       isClamped = Math.abs(this.domTop - top) >= 1;
       // The rows of a range a reveal just moved aren't drawn yet, so the browser can clamp this write short of a row the list was asked to show: that
       // place waits for the render, which writes it again once the rows are laid out, before the frame is painted. Only a place past the end the
@@ -2065,8 +2078,7 @@ export class VirtualListComponent<T> {
       this.armSettler();
     if (!Object.isNull(this.pendingTop)) {
       const wanted = this.pendingTop;
-      viewport.scrollTop = wanted;
-      this.domTop = viewport.scrollTop;
+      this.writeScroll(viewport, wanted);
       this.keepRest(viewport, wanted, rowsTop);
       this.pendingTop = null;
       const isClamped = wanted - this.domTop >= 1;
@@ -2148,8 +2160,9 @@ export class VirtualListComponent<T> {
     if (this.domTop < 1 || Math.abs(viewport.scrollTop - this.domTop) < 1 || !Object.isNull(this.heldHeight()))
       return;
     if (Object.isNull(this.pendingTop))
-      viewport.scrollTop = this.domTop;
-    this.domTop = viewport.scrollTop;
+      this.writeScroll(viewport, this.domTop);
+    else
+      this.domTop = viewport.scrollTop;
   }
 
   // A view out of the document has no height to scroll and reads as clamped at 0, which isn't a clamp: the list keeps its place to restore when it's back.
@@ -2187,15 +2200,13 @@ export class VirtualListComponent<T> {
     const clamped = this.clampedTop;
     this.clampedTop = null;
     if (!Object.isNull(clamped) && Object.isNull(this.pendingTop) && Math.abs(viewport.scrollTop - this.domTop) < 1) {
-      viewport.scrollTop = clamped;
-      this.domTop = viewport.scrollTop;
+      this.writeScroll(viewport, clamped);
       this.restAtEnd(this.domTop + this.shift());
     }
     if (this.isClampHeld) {
       this.isClampHeld = false;
       if (Object.isNull(this.pendingTop) && Object.isNull(this.heldHeight()) && Math.abs(viewport.scrollTop - this.domTop) < 1) {
-        viewport.scrollTop = this.scrollTop() - this.shift();
-        this.domTop = viewport.scrollTop;
+        this.writeScroll(viewport, this.scrollTop() - this.shift());
         this.restAtEnd(this.domTop + this.shift());
       }
     }
