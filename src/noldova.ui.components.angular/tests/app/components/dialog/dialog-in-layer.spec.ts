@@ -1,0 +1,327 @@
+/**
+ * @license
+ * Copyright (c) Noldova.
+ *
+ * This source code is licensed under the license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+
+import { OVERLAY_DEFAULT_CONFIG } from "@angular/cdk/overlay";
+import type { DialogRef } from "@angular/cdk/dialog";
+import { Component, Injectable, inject, signal } from "@angular/core";
+import { type ComponentFixture, TestBed } from "@angular/core/testing";
+import { userEvent } from "vitest/browser";
+
+import "@noldova/context.core";
+
+import { ButtonComponent } from "../../../../src/app/components/button/button.component";
+import { DialogComponent } from "../../../../src/app/components/dialog/dialog.component";
+import { MenuItemComponent } from "../../../../src/app/components/menu/menu-item.component";
+import { MenuTriggerDirective } from "../../../../src/app/components/menu/menu-trigger.directive";
+import { MenuComponent } from "../../../../src/app/components/menu/menu.component";
+import { TooltipDirective } from "../../../../src/app/components/tooltip/tooltip.directive";
+import { OverlayLayerUse } from "../../../../src/app/enums/overlay-layer-use";
+import { ResizeTokens } from "../../../../src/app/models/resize-tokens";
+import { DialogService } from "../../../../src/app/services/dialog.service";
+import { provideOverlayLayer } from "../../../../src/app/services/provide-overlay-layer";
+import { AppearanceFixture } from "../../../../src/testing/services/appearance-fixture";
+import { DomFixture } from "../../../fixtures/dom.fixture";
+import { FrameOverlayLayerFixture } from "../../../fixtures/frame-overlay-layer.fixture";
+import { LayerPressFixture } from "../../../fixtures/layer-press.fixture";
+import { WindowResizeObserversFixture } from "../../../fixtures/window-resize-observers.fixture";
+
+@Injectable({ providedIn: "root" })
+class LayerDialogsFixture {
+  public readonly hint = signal("What happens to its pictures");
+  public readonly opened: DialogRef<unknown, LayerDialogComponent>[] = [];
+  public layerUse: OverlayLayerUse | undefined = undefined;
+  private readonly service: DialogService = inject(DialogService);
+
+  public open(): void {
+    this.opened.push(this.service.open(LayerDialogComponent, ".again", null, this.layerUse));
+  }
+
+  public close(): void {
+    this.opened.pop()?.close();
+  }
+}
+
+@Component({
+  imports: [ButtonComponent, DialogComponent, MenuComponent, MenuItemComponent, MenuTriggerDirective, TooltipDirective],
+  template: `
+    <nol-dialog title="Delete the note" (dismissed)="dialogs.close()">
+      <p>It can't come back.</p>
+      <button type="button" class="more" [nolMenuTriggerFor]="menu">More</button>
+      <button type="button" class="hint" [nolTooltip]="dialogs.hint()">Hint</button>
+      <ng-template #menu><nol-menu><button nol-menu-item class="ask" label="Ask again" (triggered)="dialogs.open()"></button></nol-menu></ng-template>
+      <button type="button" nol-button nolDialogAction="main" class="again" (click)="dialogs.open()">Again</button>
+    </nol-dialog>
+  `
+})
+class LayerDialogComponent {
+  protected readonly dialogs: LayerDialogsFixture = inject(LayerDialogsFixture);
+}
+
+@Component({
+  imports: [MenuComponent, MenuItemComponent, MenuTriggerDirective],
+  template: `
+    <button type="button" class="opener" style="position: fixed; top: 100px; left: 100px;" (click)="dialogs.open()">Delete</button>
+    <button type="button" class="actions" style="position: fixed; top: 100px; left: 300px;" [nolMenuTriggerFor]="menu">Actions</button>
+    <ng-template #menu><nol-menu><button nol-menu-item class="delete" label="Delete" (triggered)="dialogs.open()"></button></nol-menu></ng-template>
+  `
+})
+class LayerDialogHostComponent {
+  protected readonly dialogs: LayerDialogsFixture = inject(LayerDialogsFixture);
+}
+
+describe("Dialogs in the app's layer", () => {
+  let fixture: ComponentFixture<LayerDialogHostComponent>;
+  let dialogs: LayerDialogsFixture;
+  let layer: FrameOverlayLayerFixture;
+  let observers: WindowResizeObserversFixture;
+
+  beforeEach(async () => {
+    AppearanceFixture.apply();
+    layer = new FrameOverlayLayerFixture();
+    observers = new WindowResizeObserversFixture();
+    TestBed.configureTestingModule({ providers: [provideOverlayLayer(() => layer), { provide: ResizeTokens.observers, useValue: observers }] });
+    await layer.readyAsync();
+  });
+
+  afterEach(async () => {
+    while (dialogs.opened.length > 0)
+      dialogs.close();
+    await settledAsync();
+    fixture.destroy();
+    AppearanceFixture.reset();
+  });
+
+  async function startAsync(): Promise<void> {
+    fixture = TestBed.createComponent(LayerDialogHostComponent);
+    dialogs = TestBed.inject(LayerDialogsFixture);
+    await settledAsync();
+  }
+
+  async function settledAsync(): Promise<void> {
+    fixture.detectChanges();
+    await fixture.whenStable();
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    await fixture.whenStable();
+  }
+
+  async function openAsync(name: string = "opener"): Promise<void> {
+    const button = DomFixture.oneOf(DomFixture.host(fixture), `.${name}`, HTMLButtonElement);
+    button.focus();
+    button.click();
+    await settledAsync();
+  }
+
+  async function pressAsync(name: string): Promise<void> {
+    LayerPressFixture.press(shown(layer.document, `.${name}`));
+    await settledAsync();
+  }
+
+  async function coverAsync(isCovered: boolean): Promise<void> {
+    if (isCovered)
+      layer.cover();
+    else
+      layer.areas.set([]);
+    await settledAsync();
+  }
+
+  function shown(root: Document, selector: string): HTMLElement {
+    const found = [...root.querySelectorAll<HTMLElement>(selector)].at(-1);
+    if (Object.isUndefined(found))
+      throw new Error(`No ${selector} is shown.`);
+    return found;
+  }
+
+  function counts(): readonly [number, number] {
+    return [document.querySelectorAll("nol-dialog").length, layer.document.querySelectorAll("nol-dialog").length];
+  }
+
+  function placeInWindow(element: Element): readonly number[] {
+    const box = element.getBoundingClientRect();
+    const corner = element.ownerDocument === document ? new DOMRect() : layer.frame.getBoundingClientRect();
+    return [box.left + corner.left, box.top + corner.top, box.width, box.height].map(t => Math.round(t));
+  }
+
+  function focusedIn(root: Document): string | undefined {
+    return [...root.activeElement?.classList ?? []].find(t => ["opener", "actions", "more", "hint", "again"].includes(t));
+  }
+
+  it("stands where it stands in the page over a ground as large as the window, on its way there and back too", async () => {
+    await startAsync();
+    await openAsync();
+    const place = placeInWindow(shown(document, "nol-dialog"));
+    const seen: unknown[] = [];
+    for (const isCovered of [true, false]) {
+      await coverAsync(isCovered);
+      const root = isCovered ? layer.document : document;
+      seen.push([counts(), placeInWindow(shown(root, "nol-dialog")), placeInWindow(shown(root, ".nol-dialog-backdrop")), focusedIn(root), layer.open.map(t => t.takesFocus)]);
+    }
+
+    const ground = [0, 0, window.innerWidth, window.innerHeight];
+    expect(seen).toEqual([[[0, 1], place, ground, "again", [true]], [[1, 0], place, ground, "again", []]]);
+  });
+
+  it("opens in the layer with the focus in it, keeps Tab inside, and gives the focus back with Escape", async () => {
+    await startAsync();
+    await coverAsync(true);
+    await openAsync();
+    const opened = [counts(), focusedIn(layer.document), DomFixture.host(fixture).inert];
+    await userEvent.keyboard("{Tab}");
+    const wrapped = layer.document.activeElement;
+    await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+    const back = focusedIn(layer.document);
+    const isInside = shown(layer.document, "nol-dialog").contains(wrapped);
+    await userEvent.keyboard("{Escape}");
+    await settledAsync();
+
+    expect(opened).toEqual([[0, 1], "again", true]);
+    expect([isInside, wrapped?.classList.contains("again"), back]).toEqual([true, false, "again"]);
+    expect([counts(), layer.open.length, focusedIn(document), DomFixture.host(fixture).inert]).toEqual([[0, 0], 0, "opener", false]);
+  });
+
+  it("keeps the focus where it is on a press on the ground", async () => {
+    await startAsync();
+    await coverAsync(true);
+    await openAsync();
+    shown(layer.document, ".hint").focus();
+    LayerPressFixture.press(shown(layer.document, ".nol-dialog-backdrop"));
+    await settledAsync();
+
+    expect([counts(), focusedIn(layer.document)]).toEqual([[0, 1], "hint"]);
+  });
+
+  it("shows a second dialog over the first, and gives the focus back to it and then to the page", async () => {
+    await startAsync();
+    await coverAsync(true);
+    await openAsync();
+    await pressAsync("again");
+    const [first, second] = [...layer.document.querySelectorAll("nol-dialog")];
+    const isAbove = Boolean((first as Element).compareDocumentPosition(second as Element) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const box = (second as Element).getBoundingClientRect();
+    const isOnTop = (second as Element).contains(layer.document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+    const seen: unknown[] = [];
+    for (let left = 0; left < 2; left++) {
+      await userEvent.keyboard("{Escape}");
+      await settledAsync();
+      seen.push([counts(), layer.open.length, focusedIn(left === 0 ? layer.document : document)]);
+    }
+
+    expect([isAbove, isOnTop]).toEqual([true, true]);
+    expect(seen).toEqual([[[0, 1], 1, "again"], [[0, 0], 0, "opener"]]);
+  });
+
+  it("opens from a menu in the layer, in the page and in a dialog, and gives the focus back to what opened the menu", async () => {
+    await startAsync();
+    await coverAsync(true);
+    await openAsync("actions");
+    await pressAsync("delete");
+    const first = counts();
+    await pressAsync("more");
+    await pressAsync("ask");
+    const second = counts();
+    dialogs.close();
+    await settledAsync();
+    const inner = focusedIn(layer.document);
+    dialogs.close();
+    await settledAsync();
+
+    expect([first, second, inner, focusedIn(document), layer.open.length]).toEqual([[0, 1], [0, 2], "more", "actions", 0]);
+  });
+
+  it("stays in the page when it must not move, and takes the dialog it opened from there with it", async () => {
+    await startAsync();
+    await coverAsync(true);
+    await openAsync();
+    const alone = counts();
+    dialogs.layerUse = OverlayLayerUse.Never;
+    await pressAsync("again");
+    const both = [counts(), layer.open.length, focusedIn(document)];
+    dialogs.close();
+    await settledAsync();
+
+    expect([alone, both]).toEqual([[0, 1], [[2, 0], 0, "again"]]);
+    expect(counts()).toEqual([0, 1]);
+  });
+
+  it("stays in the page when the layer has no room for it", async () => {
+    layer.room = 0;
+    await startAsync();
+    await coverAsync(true);
+    await openAsync();
+
+    expect([counts(), focusedIn(document)]).toEqual([[1, 0], "again"]);
+  });
+
+  it("leaves no fading ground in the layer, which would take the next press, and fades it in the page", async () => {
+    await startAsync();
+    const left: unknown[] = [];
+    for (const isCovered of [true, false]) {
+      await coverAsync(isCovered);
+      await openAsync();
+      shown(isCovered ? layer.document : document, ".nol-dialog-backdrop").getAnimations().forEach(t => t.finish());
+      dialogs.close();
+      left.push([layer.document.querySelectorAll(".nol-dialog-backdrop").length, layer.open.length, document.querySelectorAll(".nol-dialog-backdrop").length]);
+      await settledAsync();
+    }
+
+    expect(left).toEqual([[0, 0, 0], [0, 0, 1]]);
+  });
+
+  it("takes its ground with it in an app whose overlays use no popover", async () => {
+    TestBed.configureTestingModule({ providers: [{ provide: OVERLAY_DEFAULT_CONFIG, useValue: { usePopover: false } }] });
+    await startAsync();
+    await openAsync();
+    const seen: unknown[] = [];
+    for (const isCovered of [true, false]) {
+      await coverAsync(isCovered);
+      const root = isCovered ? layer.document : document;
+      const ground = shown(root, ".nol-dialog-backdrop");
+      seen.push([document.querySelectorAll(".nol-dialog-backdrop").length, ground.nextElementSibling?.contains(shown(root, "nol-dialog"))]);
+    }
+
+    expect(seen).toEqual([[0, true], [1, true]]);
+  });
+
+  it("follows a drag of its title in the layer, and is watched by the layer's window", async () => {
+    await startAsync();
+    await coverAsync(true);
+    await openAsync();
+    const dialog = shown(layer.document, "nol-dialog");
+    const before = placeInWindow(dialog);
+    const title = shown(layer.document, ".nol-dialog-header");
+    const view = layer.document.defaultView as Window & typeof globalThis;
+    const at = title.getBoundingClientRect();
+    const point = (type: string, x: number, buttons: number): PointerEvent =>
+      new view.PointerEvent(type, { bubbles: true, cancelable: true, composed: true, pointerId: 1, clientX: at.left + 20 + x, clientY: at.top + 5, button: 0, buttons });
+    vi.spyOn(title, "setPointerCapture").mockImplementation(() => undefined);
+    title.dispatchEvent(point("pointerdown", 0, 1));
+    title.dispatchEvent(point("pointermove", 30, 1));
+    title.dispatchEvent(point("pointerup", 30, 0));
+    await settledAsync();
+    const moved = placeInWindow(dialog);
+
+    expect(moved).toEqual([(before[0] ?? 0) + 30, ...before.slice(1)]);
+    expect(observers.documentsWatching(dialog).at(-1)).toBe(layer.document);
+  });
+
+  it("keeps the descriptions its elements name beside it in the layer, as they change", async () => {
+    await startAsync();
+    await coverAsync(true);
+    await openAsync();
+    const described = (): string => (shown(layer.document, ".hint").getAttribute("aria-describedby") ?? "").split(" ")
+      .map(t => layer.document.getElementById(t)?.textContent ?? "").join("|");
+    const first = described();
+    dialogs.hint.set("Its pictures stay");
+    await settledAsync();
+    const second = described();
+    dialogs.close();
+    await settledAsync();
+
+    expect([first, second]).toEqual(["What happens to its pictures", "Its pictures stay"]);
+    expect(layer.document.querySelectorAll(".cdk-describedby-message-container").length).toBe(0);
+  });
+});

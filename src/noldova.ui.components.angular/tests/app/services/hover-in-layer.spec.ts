@@ -1,0 +1,215 @@
+/**
+ * @license
+ * Copyright (c) Noldova.
+ *
+ * This source code is licensed under the license found in the
+ * LICENSE file in the root directory of this source tree.
+ */
+
+import { Component, signal, viewChild } from "@angular/core";
+import { type ComponentFixture, TestBed } from "@angular/core/testing";
+import { userEvent } from "vitest/browser";
+
+import "@noldova/context.core";
+
+import { LinkReferenceChipComponent } from "../../../src/app/components/link-reference/link-reference-chip.component";
+import { PopoverTriggerDirective } from "../../../src/app/components/popover/popover-trigger.directive";
+import { PopoverDirective } from "../../../src/app/components/popover/popover.directive";
+import { TooltipDirective } from "../../../src/app/components/tooltip/tooltip.directive";
+import { PopoverOpening } from "../../../src/app/enums/popover-opening";
+import { ClockTokens } from "../../../src/app/models/clock-tokens";
+import { LinkReference } from "../../../src/app/models/link-reference";
+import { LinkReferenceColor } from "../../../src/app/models/link-reference-color";
+import { LinkReferenceImage } from "../../../src/app/models/link-reference-image";
+import { LinkReferenceState } from "../../../src/app/models/link-reference-state";
+import { TooltipTokens } from "../../../src/app/models/tooltip-tokens";
+import { provideOverlayLayer } from "../../../src/app/services/provide-overlay-layer";
+import { WindowPlaces } from "../../../src/app/services/window-places";
+import { AppearanceFixture } from "../../../src/testing/services/appearance-fixture";
+import { DomFixture } from "../../fixtures/dom.fixture";
+import { FrameOverlayLayerFixture } from "../../fixtures/frame-overlay-layer.fixture";
+import { LayerPressFixture } from "../../fixtures/layer-press.fixture";
+import { TestTimeSource } from "../../fixtures/test-time-source";
+import { TwoWindowsFixture } from "../../fixtures/two-windows.fixture";
+
+@Component({
+  imports: [LinkReferenceChipComponent, PopoverDirective, PopoverTriggerDirective, TooltipDirective],
+  template: `
+    <button type="button" class="tip" style="position: fixed; top: 100px; left: 100px;" nolTooltip="Opens in a new tab">Open</button>
+    <button type="button" class="card" style="position: fixed; top: 100px; left: 300px;" [nolPopoverTrigger]="card" [nolPopoverOpenOn]="hover" [nolPopoverPins]="true">Usage</button>
+    <button type="button" class="click" style="position: fixed; top: 100px; left: 500px;" [nolPopoverTrigger]="card">Details</button>
+    <a nol-link-reference-chip class="chip" href="https://code.example/12" style="position: fixed; top: 300px; left: 100px;" [reference]="reference()"></a>
+    <ng-template #card><div nolPopover label="Details"><button type="button" class="inside">Reset</button></div></ng-template>
+  `
+})
+class HoverHostComponent {
+  protected readonly hover: PopoverOpening = PopoverOpening.Hover;
+  protected readonly reference = signal(new LinkReference("example/app#12", "Pull request", new LinkReferenceImage("data:image/gif;base64,R0lGODlhAQABAAAAACw="), {
+    state: new LinkReferenceState("Open", new LinkReferenceColor("green", "transparent"), new LinkReferenceColor("green", "transparent")),
+    title: "Keep links readable", location: "example/app #12", locationHref: "https://code.example/app"
+  }));
+  public readonly chip = viewChild.required(LinkReferenceChipComponent);
+}
+
+describe("What the pointer opens, in the app's layer", () => {
+  const panes: readonly (readonly [string, string])[] = [["tip", ".nol-tooltip-pane"], ["card", ".nol-popover-pane"], ["chip", ".nol-link-reference-card-pane"]];
+  let fixture: ComponentFixture<HoverHostComponent>;
+  let layer: FrameOverlayLayerFixture;
+  let time: TestTimeSource;
+  let windows: TwoWindowsFixture;
+
+  beforeEach(async () => {
+    AppearanceFixture.apply();
+    layer = new FrameOverlayLayerFixture();
+    time = new TestTimeSource();
+    windows = new TwoWindowsFixture(document, layer.document);
+    TestBed.configureTestingModule({
+      providers: [provideOverlayLayer(() => layer), { provide: ClockTokens.timeSource, useValue: time }, { provide: TooltipTokens.restDelay, useValue: 0 }]
+    });
+    fixture = TestBed.createComponent(HoverHostComponent);
+    await layer.readyAsync();
+    layer.cover();
+    await settledAsync();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    fixture.destroy();
+    AppearanceFixture.reset();
+  });
+
+  async function settledAsync(): Promise<void> {
+    fixture.detectChanges();
+    await fixture.whenStable();
+    await new Promise(resolve => requestAnimationFrame(resolve));
+    time.runFrames();
+  }
+
+  function host(name: string): HTMLElement {
+    return DomFixture.oneOf(DomFixture.host(fixture), `.${name}`, HTMLElement);
+  }
+
+  function inLayer(selector: string): HTMLElement {
+    const found = layer.document.querySelector<HTMLElement>(selector);
+    if (Object.isNull(found))
+      throw new Error(`No ${selector} is in the layer.`);
+    return found;
+  }
+
+  function isShown(selector: string): boolean {
+    return !Object.isNull(layer.document.querySelector(selector));
+  }
+
+  // At the element's edge toward the other one, below or above it, as the pointer goes straight across.
+  function send(element: HTMLElement, type: string, atBottom: boolean, relatedTarget: Element | null = null): void {
+    const view = element.ownerDocument.defaultView as Window & typeof globalThis;
+    const box = element.getBoundingClientRect();
+    element.dispatchEvent(new view.PointerEvent(type, {
+      bubbles: type === "pointermove", composed: true, pointerType: "mouse", relatedTarget, clientX: box.left + box.width / 2, clientY: atBottom ? box.bottom - 1 : box.top + 1
+    }));
+  }
+
+  async function hoverAsync(name: string): Promise<void> {
+    send(host(name), "pointerenter", true);
+    time.advance(0);
+    await settledAsync();
+  }
+
+  it.each(panes)("shows the pane of the %s without the focus, and keeps it while the pointer goes over to it and back", async (name, pane) => {
+    host(name).focus();
+    fixture.componentInstance.chip().hide();
+    await hoverAsync(name);
+    const takesFocus = layer.open.map(t => t.takesFocus);
+    const isBelow = inLayer(pane).getBoundingClientRect().top + layer.frame.getBoundingClientRect().top > host(name).getBoundingClientRect().top;
+    send(host(name), "pointerleave", isBelow);
+    const onWay = isShown(pane);
+    send(inLayer(pane), "pointermove", !isBelow);
+    time.advance(WindowPlaces.handoverTime);
+    const over = isShown(pane);
+    send(inLayer(pane), "pointerleave", !isBelow);
+    send(host(name), "pointermove", isBelow);
+    send(host(name), "pointerenter", isBelow);
+    time.advance(WindowPlaces.handoverTime);
+
+    expect([takesFocus, onWay, over, isShown(pane), document.activeElement]).toEqual([[false], true, true, true, host(name)]);
+  });
+
+  it.each(panes)("hides the pane of the %s once the pointer has left the window from it or from what opened it", async (name, pane) => {
+    const seen: boolean[] = [];
+    for (const isFromPane of [false, true]) {
+      await hoverAsync(name);
+      const isBelow = inLayer(pane).getBoundingClientRect().top + layer.frame.getBoundingClientRect().top > host(name).getBoundingClientRect().top;
+      send(isFromPane ? inLayer(pane) : host(name), "pointerleave", isFromPane !== isBelow);
+      time.advance(WindowPlaces.handoverTime - 1);
+      seen.push(isShown(pane));
+      time.advance(1);
+      seen.push(isShown(pane));
+    }
+
+    expect([seen, layer.open.length]).toEqual([[true, false, true, false], 0]);
+  });
+
+  it("takes the focus for a popover that a click opens, and gives it back with Escape", async () => {
+    host("click").focus();
+    host("click").click();
+    await settledAsync();
+    const opened = [layer.open.map(t => t.takesFocus), layer.document.activeElement?.classList.contains("nol-popover")];
+    await userEvent.keyboard("{Escape}");
+    await settledAsync();
+
+    expect(opened).toEqual([[true], true]);
+    expect([layer.open.length, document.activeElement]).toEqual([0, host("click")]);
+  });
+
+  it("takes the focus for a hovered popover once a key asks for it, at the same place", async () => {
+    await hoverAsync("card");
+    const before = inLayer(".nol-popover-pane").getBoundingClientRect().toJSON();
+    host("card").focus();
+    windows.give(layer.document);
+    await userEvent.keyboard("{Enter}");
+    await settledAsync();
+
+    expect([layer.open.map(t => t.takesFocus), layer.document.activeElement?.classList.contains("nol-popover")]).toEqual([[true], true]);
+    expect(inLayer(".nol-popover-pane").getBoundingClientRect().toJSON()).toEqual(before);
+  });
+
+  it("takes the focus in the layer for a popover the person already works in as the window gets covered", async () => {
+    layer.areas.set([]);
+    await hoverAsync("card");
+    host("card").focus();
+    await userEvent.keyboard("{Enter}");
+    await settledAsync();
+    const inPage = [layer.open.length, document.activeElement?.classList.contains("nol-popover")];
+    layer.cover();
+    await settledAsync();
+
+    expect([inPage, layer.open.map(t => t.takesFocus), layer.document.activeElement?.classList.contains("nol-popover")]).toEqual([[0, true], [true], true]);
+  });
+
+  it("pins a hovered popover from a press in it", async () => {
+    await hoverAsync("card");
+    const view = layer.document.defaultView as Window & typeof globalThis;
+    inLayer(".inside").dispatchEvent(new view.PointerEvent("click", { bubbles: true, pointerType: "mouse" }));
+    send(inLayer(".nol-popover-pane"), "pointerleave", false);
+    time.advance(WindowPlaces.handoverTime);
+    const isPinned = isShown(".nol-popover-pane");
+    LayerPressFixture.press(layer.document.body);
+    await settledAsync();
+
+    expect([isPinned, isShown(".nol-popover-pane")]).toEqual([true, false]);
+  });
+
+  it.each([["{Tab}"], ["{Shift>}{Tab}{/Shift}"]])("enters a link's card with Tab, and closes it and returns to the link with %s", async keys => {
+    host("chip").focus();
+    await hoverAsync("chip");
+    windows.give(layer.document);
+    await userEvent.keyboard("{Tab}");
+    await settledAsync();
+    const entered = [layer.open.map(t => t.takesFocus), layer.document.activeElement?.tagName];
+    await userEvent.keyboard(keys);
+    await settledAsync();
+
+    expect(entered).toEqual([[true], "A"]);
+    expect([layer.open.length, document.activeElement]).toEqual([0, host("chip")]);
+  });
+});

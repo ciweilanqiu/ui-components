@@ -2516,6 +2516,24 @@ export declare class AnchoredOverlay {
   public reposition(): void;
 
   /**
+   * Lets the open pane take the focus from now on, when it was created with
+   * {@link OverlayLayerUse.KeepingFocus}: call it before focusing an element
+   * in the pane, such as a card the pointer opened and the person now works
+   * in. Nothing happens for a pane with another use.
+   *
+   * @example
+   * ```ts
+   * import type { AnchoredOverlay } from "@noldova/ui.components.angular";
+   *
+   * export function enterCard(overlay: AnchoredOverlay, first: HTMLElement): void {
+   *   overlay.takeFocus();
+   *   first.focus();
+   * }
+   * ```
+   */
+  public takeFocus(): void;
+
+  /**
    * Closes the content and stops following its origin; the overlay can
    * open again. Nothing happens while it is closed.
    *
@@ -5455,6 +5473,13 @@ export declare class DialogService {
    * @param returnFocus The element that takes focus when the dialog closes
    * and the element focused when it opened is no longer in the page, is
    * inert or can't take focus; none when left out.
+   * @param layerUse Whether the layer the app provides through
+   * {@link provideOverlayLayer} may show the dialog, with its backdrop over
+   * the whole window, while any part of the window is covered:
+   * {@link OverlayLayerUse.TakingFocus} when left out.
+   * {@link OverlayLayerUse.Never} keeps it in the page, and with it every
+   * overlay opened from it, for a dialog that holds a web page or another
+   * frame, which would load again when it moves.
    * @returns The dialog's reference, which closes it and tells when it has
    * closed.
    * @example
@@ -5490,7 +5515,7 @@ export declare class DialogService {
    * }
    * ```
    */
-  public open<T>(component: ComponentType<T>, initialFocus?: string, returnFocus?: HTMLElement | null): DialogRef<unknown, T>;
+  public open<T>(component: ComponentType<T>, initialFocus?: string, returnFocus?: HTMLElement | null, layerUse?: OverlayLayerUse): DialogRef<unknown, T>;
 }
 
 /**

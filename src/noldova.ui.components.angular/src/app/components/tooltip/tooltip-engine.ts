@@ -15,11 +15,13 @@ import { type ComponentRef, DestroyRef, Injector, type Signal, type WritableSign
 import "@noldova/context.core";
 
 import { OverlayAlignment } from "../../enums/overlay-alignment.js";
+import { OverlayLayerUse } from "../../enums/overlay-layer-use.js";
 import type { ITimeSource } from "../../interfaces/i-time-source.js";
 import type { IPopupTrigger } from "../../interfaces/i-popup-trigger.js";
 import type { ITooltipSource } from "../../interfaces/i-tooltip-source.js";
 import { ClockTokens } from "../../models/clock-tokens.js";
 import { OverlayAnchoring } from "../../models/overlay-anchoring.js";
+import { OverlayLayerTokens } from "../../models/overlay-layer-tokens.js";
 import type { OverlaySide } from "../../models/overlay-side.js";
 import { PointerGraceArea } from "../../models/pointer-grace-area.js";
 import { TooltipTokens } from "../../models/tooltip-tokens.js";
@@ -27,6 +29,7 @@ import { AnchoredOverlay } from "../../services/anchored-overlay.js";
 import { HoverPopoverTracker } from "../../services/hover-popover-tracker.js";
 import { OverlayBoundsService } from "../../services/overlay-bounds.service.js";
 import { TooltipPace } from "../../services/tooltip-pace.js";
+import { WindowPlaces } from "../../services/window-places.js";
 import { DomResources } from "../../../dom-resources.js";
 import { TooltipDirectiveResources } from "./tooltip-directive.resources.js";
 import { TooltipGrace } from "./tooltip-grace.js";
@@ -45,6 +48,7 @@ export class TooltipEngine {
   private readonly document: Document = inject(DOCUMENT);
   private readonly popups: readonly IPopupTrigger[] = (inject(TooltipTokens.popupTriggers, { self: true, optional: true }) ?? []).filter(t => !Object.isNull(t));
   private readonly avoided: Signal<OverlaySide> | null = inject(TooltipTokens.avoidedSide, { optional: true });
+  private readonly places: WindowPlaces = new WindowPlaces(inject(OverlayLayerTokens.layers));
   private overlay: AnchoredOverlay | null = null;
   private tooltip: ComponentRef<TooltipComponent> | null = null;
   private readonly timeSource: ITimeSource = inject(ClockTokens.timeSource);
@@ -226,7 +230,7 @@ export class TooltipEngine {
   }
 
   private createOverlay(): AnchoredOverlay {
-    const overlay = new AnchoredOverlay(this.injector, TooltipDirectiveResources.tooltipPaneClass);
+    const overlay = new AnchoredOverlay(this.injector, TooltipDirectiveResources.tooltipPaneClass, OverlayLayerUse.KeepingFocus);
     overlay.element.addEventListener(DomResources.pointerLeaveEvent, event => this.leave(event, overlay, false));
     overlay.detachments.subscribe(() => this.tooltip = null);
     overlay.originLost.subscribe(() => this.hide());
@@ -245,8 +249,8 @@ export class TooltipEngine {
       return null;
     const around = this.host.closest(selector) ?? this.host;
     return () => {
-      const anchor = anchorElement.getBoundingClientRect();
-      const edges = around.getBoundingClientRect();
+      const anchor = this.places.boxOf(anchorElement);
+      const edges = this.places.boxOf(around);
       return side.isVertical ? new DOMRect(anchor.left, edges.top, anchor.width, edges.height) : new DOMRect(edges.left, anchor.top, edges.width, anchor.height);
     };
   }
@@ -266,17 +270,21 @@ export class TooltipEngine {
     if (target instanceof Node && toward.contains(target))
       return;
     const boxes = overlay.placedBoxes;
-    if (!(target instanceof Node) || Object.isNull(boxes)) {
+    const crosses = WindowPlaces.crosses(event, overlay.element, this.host);
+    if (!(crosses || target instanceof Node) || Object.isNull(boxes)) {
       this.scheduleHide();
       return;
     }
-    const point = TooltipEngine.pointOf(event);
+    const point = this.places.pointOf(event);
     const area = isFromAnchor ? new PointerGraceArea(point, boxes.origin, boxes.pane) : new PointerGraceArea(point, boxes.pane, boxes.origin);
     if (!area.contains(point)) {
       this.scheduleHide();
       return;
     }
     this.cancelPending();
+    // It may as well have left the window, which no later move would tell.
+    if (crosses)
+      this.cancelHide = this.timeSource.after(() => this.hide(), WindowPlaces.handoverTime);
     const grace = new TooltipGrace(this.document, area, toward, () => this.cancelPending(), () => this.scheduleHide());
     this.stopGrace = () => grace.stop();
   }
@@ -301,10 +309,6 @@ export class TooltipEngine {
     this.cancelShow = null;
     this.cancelHide = null;
     this.stopGrace = null;
-  }
-
-  private static pointOf(event: PointerEvent): DOMPoint {
-    return new DOMPoint(event.clientX, event.clientY);
   }
 
   private static labelsOf(host: HTMLElement): HTMLElement[] {

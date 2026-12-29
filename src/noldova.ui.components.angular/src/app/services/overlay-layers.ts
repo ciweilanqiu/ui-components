@@ -7,11 +7,15 @@
  */
 
 import type { OverlayRef } from "@angular/cdk/overlay";
+import { type Injector, effect, untracked } from "@angular/core";
 
 import "@noldova/context.core";
 
+import type { OverlayLayerUse } from "../enums/overlay-layer-use.js";
 import type { IOverlayLayer } from "../interfaces/i-overlay-layer.js";
 import type { ITimeSource } from "../interfaces/i-time-source.js";
+import { DomNode } from "../models/dom-node.js";
+import { LayerDescriptions } from "./layer-descriptions.js";
 import { LayerEvents } from "./layer-events.js";
 import type { LayerMoves } from "./layer-moves.js";
 import { LayeredPane } from "./layered-pane.js";
@@ -23,6 +27,7 @@ export class OverlayLayers {
   private readonly moves: LayerMoves;
   private readonly panes: Set<LayeredPane> = new Set();
   private events: LayerEvents | null = null;
+  private descriptions: LayerDescriptions | null = null;
 
   public constructor(layer: IOverlayLayer, document: Document, timeSource: ITimeSource, moves: LayerMoves) {
     this.layer = layer;
@@ -31,8 +36,27 @@ export class OverlayLayers {
     this.moves = moves;
   }
 
-  public paneOf(overlay: OverlayRef, takesFocus: boolean, moved: () => void): LayeredPane {
-    return new LayeredPane(this, overlay, takesFocus, moved);
+  public paneOf(overlay: OverlayRef, layerUse: OverlayLayerUse, moved: () => void): LayeredPane {
+    return new LayeredPane(this, overlay, layerUse, moved);
+  }
+
+  // Tells each time other parts of the window are covered, until the returned function is called.
+  public followAreas(injector: Injector, changed: () => void): () => void {
+    let seen = untracked(this.layer.areas);
+    const areas = untracked(() => effect(() => {
+      const covered = this.layer.areas();
+      if (covered !== seen)
+        untracked(changed);
+      seen = covered;
+    }, { injector }));
+    return () => areas.destroy();
+  }
+
+  // The element the person works in: one in the layer when a pane there took the focus, or else the page's.
+  public focused(): Element | null {
+    const layer = [...this.panes].find(t => t.isInLayer)?.root?.ownerDocument;
+    const inLayer = layer?.activeElement;
+    return DomNode.isElement(inLayer) && inLayer !== layer?.body ? inLayer : this.document.activeElement;
   }
 
   public isInPage(element: Element): boolean {
@@ -42,10 +66,16 @@ export class OverlayLayers {
   // The element's box in the window, wherever the element is.
   public boxOf(element: Element): DOMRect {
     const box = element.getBoundingClientRect();
+    const corner = this.cornerOf(element);
+    return new DOMRect(box.left - corner.x, box.top - corner.y, box.width, box.height);
+  }
+
+  // Where the window starts, as the element's own document counts.
+  public cornerOf(element: Element): DOMPoint {
     if (this.isInPage(element))
-      return box;
-    const corner = this.cornerIn(element.ownerDocument);
-    return new DOMRect(box.left - corner.left, box.top - corner.top, box.width, box.height);
+      return new DOMPoint();
+    const { left, top } = this.cornerIn(element.ownerDocument);
+    return new DOMPoint(left, top);
   }
 
   public tellMoved(moved: Element): void {
@@ -78,6 +108,8 @@ export class OverlayLayers {
     const layer = root.ownerDocument;
     this.events = new LayerEvents(layer, this.document, () => this.cornerIn(layer), this.timeSource);
     this.events.start();
+    this.descriptions = new LayerDescriptions(layer, this.document);
+    this.descriptions.start();
     return this.events;
   }
 
@@ -86,6 +118,8 @@ export class OverlayLayers {
       return;
     events.stop();
     this.events = null;
+    this.descriptions?.stop();
+    this.descriptions = null;
   }
 
   private firstOf(pane: LayeredPane): LayeredPane {

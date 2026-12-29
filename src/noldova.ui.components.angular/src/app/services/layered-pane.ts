@@ -10,6 +10,7 @@ import type { OverlayRef } from "@angular/cdk/overlay";
 
 import "@noldova/context.core";
 
+import { OverlayLayerUse } from "../enums/overlay-layer-use.js";
 import type { IOverlayLayerHold } from "../interfaces/i-overlay-layer-hold.js";
 import { DomNode } from "../models/dom-node.js";
 import { ScrolledBox } from "../models/scrolled-box.js";
@@ -21,8 +22,8 @@ import type { OverlayLayers } from "./overlay-layers.js";
 export class LayeredPane {
   private readonly layers: OverlayLayers;
   private readonly overlay: OverlayRef;
-  private readonly takesFocus: boolean;
   private readonly moved: () => void;
+  private layerUse: OverlayLayerUse;
   private origin: Element | null = null;
   private placed: DOMRectReadOnly = new DOMRectReadOnly();
   private asked: IOverlayLayerHold | null = null;
@@ -30,10 +31,10 @@ export class LayeredPane {
   private events: LayerEvents | null = null;
   private home: Element | null = null;
 
-  public constructor(layers: OverlayLayers, overlay: OverlayRef, takesFocus: boolean, moved: () => void) {
+  public constructor(layers: OverlayLayers, overlay: OverlayRef, layerUse: OverlayLayerUse, moved: () => void) {
     this.layers = layers;
     this.overlay = overlay;
-    this.takesFocus = takesFocus;
+    this.layerUse = layerUse;
     this.moved = moved;
   }
 
@@ -51,10 +52,10 @@ export class LayeredPane {
   }
 
   public get isOpenedInLayer(): boolean {
-    return !Object.isNull(this.origin) && !this.layers.isInPage(this.origin);
+    return this.origin?.isConnected === true && !this.layers.isInPage(this.origin);
   }
 
-  public open(origin: Element): void {
+  public open(origin: Element | null): void {
     this.origin = origin;
     this.layers.open(this);
   }
@@ -69,17 +70,30 @@ export class LayeredPane {
     this.layers.settle(this);
   }
 
+  // A pane the person now works in, which kept the focus in the page until then.
+  public takeFocus(): void {
+    if (this.layerUse !== OverlayLayerUse.KeepingFocus)
+      return;
+    this.layerUse = OverlayLayerUse.TakingFocus;
+    if (!this.isInLayer)
+      return;
+    this.leave(true);
+    this.layers.settle(this);
+  }
+
   public close(): void {
     this.leave(false);
     this.origin = null;
     this.layers.close(this);
   }
 
-  // Its place in the layer, which enter takes and leave gives back; false when the layer can't show it.
+  // Its place in the layer, which enter takes and leave gives back; false when the layer can't show it, or must not.
   public ask(): boolean {
     if (this.isInLayer)
       return true;
-    this.asked = this.layers.layer.show(this.placed, this.takesFocus);
+    if (this.layerUse === OverlayLayerUse.Never)
+      return false;
+    this.asked = this.layers.layer.show(this.placed, this.layerUse === OverlayLayerUse.TakingFocus);
     return !Object.isNull(this.asked);
   }
 
@@ -128,7 +142,12 @@ export class LayeredPane {
     const scrolled = [...host.querySelectorAll(LayeredPaneResources.everyElementSelector)]
       .filter(t => t.scrollTop !== 0 || t.scrollLeft !== 0)
       .map(t => new ScrolledBox(t));
-    events.move(() => to.append(host));
+    const ground = this.overlay.backdropElement;
+    // As large as the root, as the pane's wrapper is; by the CDK's styles it would fill the layer's own window.
+    if (!Object.isNull(ground))
+      ground.style.position = this.isInLayer ? LayeredPaneResources.inLayerPosition : String.empty;
+    // Without popovers the CDK keeps the dimmed ground beside the pane, not in it.
+    events.move(() => to.append(...Object.isNull(ground) || host.contains(ground) ? [host] : [ground, host]));
     this.layers.tellMoved(host);
     if (host.hasAttribute(LayeredPaneResources.popoverAttribute) && this.overlay.hasAttached())
       host.showPopover();

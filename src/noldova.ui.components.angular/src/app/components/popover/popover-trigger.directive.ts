@@ -16,12 +16,15 @@ import {
 import "@noldova/context.core";
 
 import { OverlayAlignment } from "../../enums/overlay-alignment.js";
+import { OverlayLayerUse } from "../../enums/overlay-layer-use.js";
 import { PopoverOpening } from "../../enums/popover-opening.js";
 import type { ITimeSource } from "../../interfaces/i-time-source.js";
 import { ClockTokens } from "../../models/clock-tokens.js";
 import { ComposingKey } from "../../models/composing-key.js";
+import { DomNode } from "../../models/dom-node.js";
 import { KeyboardStops } from "../../models/keyboard-stops.js";
 import { OverlayAnchoring } from "../../models/overlay-anchoring.js";
+import { OverlayLayerTokens } from "../../models/overlay-layer-tokens.js";
 import { OverlaySide } from "../../models/overlay-side.js";
 import { PointerGraceArea } from "../../models/pointer-grace-area.js";
 import { TooltipTokens } from "../../models/tooltip-tokens.js";
@@ -30,6 +33,7 @@ import { HoverPopoverTracker } from "../../services/hover-popover-tracker.js";
 import { OverlayBoundsService } from "../../services/overlay-bounds.service.js";
 import { OverlayOriginsService } from "../../services/overlay-origins.service.js";
 import { TooltipPace } from "../../services/tooltip-pace.js";
+import { WindowPlaces } from "../../services/window-places.js";
 import { DomResources } from "../../../dom-resources.js";
 import { Resources } from "../../../resources.js";
 import { TooltipDirectiveResources } from "../tooltip/tooltip-directive.resources.js";
@@ -62,6 +66,7 @@ export class PopoverTriggerDirective {
   private readonly origins: OverlayOriginsService = inject(OverlayOriginsService);
   private readonly pace: TooltipPace = inject(TooltipPace);
   private readonly focus: FocusMonitor = inject(FocusMonitor);
+  private readonly places: WindowPlaces = new WindowPlaces(inject(OverlayLayerTokens.layers));
   private readonly open: WritableSignal<boolean> = signal(false);
   private overlay: AnchoredOverlay | null = null;
   private pointerType: string = String.empty;
@@ -173,7 +178,7 @@ export class PopoverTriggerDirective {
 
   private dismiss(): void {
     this.cancelPending();
-    const hadFocus = this.overlay?.element.contains(document.activeElement) ?? false;
+    const hadFocus = !Object.isNull(this.overlay) && !Object.isNull(DomNode.focusedIn(this.overlay.element));
     this.isHeldByFocus = false;
     this.isPinned = false;
     this.keepsFocus = false;
@@ -199,16 +204,18 @@ export class PopoverTriggerDirective {
   private show(movesFocus: boolean, byFocus: boolean): void {
     this.cancelPending();
     this.isHeldByFocus ||= byFocus;
-    const overlay = this.overlay ?? this.openOverlay();
-    if (movesFocus)
+    const overlay = this.overlay ?? this.openOverlay(movesFocus ? OverlayLayerUse.TakingFocus : OverlayLayerUse.KeepingFocus);
+    if (movesFocus) {
+      overlay.takeFocus();
       afterNextRender(() => {
         if (overlay.isOpen)
           overlay.element.querySelector<HTMLElement>(`.${PopoverTriggerResources.popoverClass}`)?.focus();
       }, { injector: this.injector });
+    }
   }
 
-  private openOverlay(): AnchoredOverlay {
-    const overlay = new AnchoredOverlay(this.injector, PopoverTriggerResources.popoverPaneClass);
+  private openOverlay(layerUse: OverlayLayerUse): AnchoredOverlay {
+    const overlay = new AnchoredOverlay(this.injector, PopoverTriggerResources.popoverPaneClass, layerUse);
     overlay.outsidePointerEvents.subscribe(event => {
       if (!(event.target instanceof Node && this.host.contains(event.target)))
         this.close();
@@ -260,21 +267,25 @@ export class PopoverTriggerDirective {
     if (target instanceof Node && toward.contains(target))
       return;
     const boxes = overlay.placedBoxes;
-    if (!(target instanceof Node) || Object.isNull(boxes)) {
+    const crosses = WindowPlaces.crosses(event, overlay.element, this.host);
+    if (!(crosses || target instanceof Node) || Object.isNull(boxes)) {
       this.scheduleHide();
       return;
     }
-    const point = PopoverTriggerDirective.pointOf(event);
+    const point = this.places.pointOf(event);
     const area = isFromTrigger ? new PointerGraceArea(point, boxes.origin, boxes.pane) : new PointerGraceArea(point, boxes.pane, boxes.origin);
     if (!area.contains(point)) {
       this.scheduleHide();
       return;
     }
     this.cancelPending();
+    // It may as well have left the window, which no later move would tell.
+    if (crosses)
+      this.cancelHide = this.timeSource.after(() => this.close(), WindowPlaces.handoverTime);
     const move = (moved: PointerEvent): void => {
       if (moved.target instanceof Node && toward.contains(moved.target))
         this.cancelPending();
-      else if (!area.contains(PopoverTriggerDirective.pointOf(moved)))
+      else if (!area.contains(this.places.pointOf(moved)))
         this.scheduleHide();
     };
     this.document.addEventListener(DomResources.pointermoveEvent, move, { capture: true, passive: true });
@@ -296,11 +307,12 @@ export class PopoverTriggerDirective {
   }
 
   private static isMouseClick(event: Event): boolean {
-    return event instanceof PointerEvent && !String.isNullOrEmpty(event.pointerType) && event.pointerType !== PopoverTriggerResources.touchPointerType;
+    return PopoverTriggerDirective.isPointerEvent(event) && !String.isNullOrEmpty(event.pointerType) && event.pointerType !== PopoverTriggerResources.touchPointerType;
   }
 
-  private static pointOf(event: PointerEvent): DOMPoint {
-    return new DOMPoint(event.clientX, event.clientY);
+  // By its field, as an event of the layer's window has that window's class.
+  private static isPointerEvent(event: Event): event is PointerEvent {
+    return PopoverTriggerResources.pointerTypeField in event;
   }
 
   private static isLeaving(event: KeyboardEvent, pane: HTMLElement): boolean {
