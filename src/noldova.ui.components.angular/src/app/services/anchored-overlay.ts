@@ -245,7 +245,7 @@ export class AnchoredOverlay {
     this.overlay.updatePosition();
     const height = Object.isNull(placement.maxHeight) ? size.height : Math.min(size.height, placement.maxHeight);
     const pane = new DOMRectReadOnly(size.left + placement.left, size.top + placement.top, size.width, height);
-    untracked(() => this.layered?.place(pane));
+    untracked(() => this.layered?.place(pane, anchor));
     this.showFocus();
     this.placementValue = placement;
     this.side.set(placement.side);

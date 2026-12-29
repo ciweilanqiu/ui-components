@@ -17,7 +17,7 @@ import type { OverlayLayers } from "./overlay-layers.js";
 // An open dialog that the app's layer may show. With its ground it takes the whole window, so any covered part of the window is under it.
 export class LayeredDialog {
   private readonly pane: LayeredPane;
-  private readonly place: () => void = () => untracked(() => this.pane.place(new DOMRectReadOnly(0, 0, window.innerWidth, window.innerHeight)));
+  private readonly place: () => void = () => untracked(() => this.pane.place(new DOMRectReadOnly(0, 0, window.innerWidth, window.innerHeight), null));
   private readonly stopAreas: () => void;
 
   public constructor(layers: OverlayLayers, overlay: OverlayRef, layerUse: OverlayLayerUse, origin: Element | null, injector: Injector) {

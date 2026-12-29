@@ -120,6 +120,7 @@ describe("What the pointer opens, in the app's layer", () => {
     fixture.componentInstance.chip().hide();
     await hoverAsync(name);
     const takesFocus = layer.open.map(t => t.takesFocus);
+    const from = layer.open[0]?.from?.toJSON();
     const isBelow = inLayer(pane).getBoundingClientRect().top + layer.frame.getBoundingClientRect().top > host(name).getBoundingClientRect().top;
     send(host(name), "pointerleave", isBelow);
     const onWay = isShown(pane);
@@ -131,6 +132,7 @@ describe("What the pointer opens, in the app's layer", () => {
     send(host(name), "pointerenter", isBelow);
     time.advance(WindowPlaces.handoverTime);
 
+    expect(from).toEqual(host(name).getBoundingClientRect().toJSON());
     expect([takesFocus, onWay, over, isShown(pane), document.activeElement]).toEqual([[false], true, true, true, host(name)]);
   });
 

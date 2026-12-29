@@ -158,11 +158,11 @@ describe("Dialogs in the app's layer", () => {
     for (const isCovered of [true, false]) {
       await coverAsync(isCovered);
       const root = isCovered ? layer.document : document;
-      seen.push([counts(), placeInWindow(shown(root, "nol-dialog")), placeInWindow(shown(root, ".nol-dialog-backdrop")), focusedIn(root), layer.open.map(t => t.takesFocus)]);
+      seen.push([counts(), placeInWindow(shown(root, "nol-dialog")), placeInWindow(shown(root, ".nol-dialog-backdrop")), focusedIn(root), layer.open.map(t => [t.takesFocus, t.from])]);
     }
 
     const ground = [0, 0, window.innerWidth, window.innerHeight];
-    expect(seen).toEqual([[[0, 1], place, ground, "again", [true]], [[1, 0], place, ground, "again", []]]);
+    expect(seen).toEqual([[[0, 1], place, ground, "again", [[true, null]]], [[1, 0], place, ground, "again", []]]);
   });
 
   it("opens in the layer with the focus in it, keeps Tab inside, and gives the focus back with Escape", async () => {

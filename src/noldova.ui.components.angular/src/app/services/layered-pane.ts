@@ -26,6 +26,7 @@ export class LayeredPane {
   private layerUse: OverlayLayerUse;
   private origin: Element | null = null;
   private placed: DOMRectReadOnly = new DOMRectReadOnly();
+  private openedFrom: DOMRectReadOnly | null = null;
   private asked: IOverlayLayerHold | null = null;
   private hold: IOverlayLayerHold | null = null;
   private events: LayerEvents | null = null;
@@ -64,9 +65,10 @@ export class LayeredPane {
     return pane !== this && pane.overlay.overlayElement.contains(this.origin);
   }
 
-  public place(place: DOMRectReadOnly): void {
+  public place(place: DOMRectReadOnly, from: DOMRectReadOnly | null): void {
     this.placed = place;
-    this.hold?.move(place);
+    this.openedFrom = from;
+    this.hold?.move(place, from);
     this.layers.settle(this);
   }
 
@@ -93,7 +95,7 @@ export class LayeredPane {
       return true;
     if (this.layerUse === OverlayLayerUse.Never)
       return false;
-    this.asked = this.layers.layer.show(this.placed, this.layerUse === OverlayLayerUse.TakingFocus);
+    this.asked = this.layers.layer.show(this.placed, this.layerUse === OverlayLayerUse.TakingFocus, this.openedFrom);
     return !Object.isNull(this.asked);
   }
 

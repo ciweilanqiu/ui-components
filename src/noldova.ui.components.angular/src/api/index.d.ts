@@ -1827,8 +1827,9 @@ export interface IMentionCandidateOptions {
 }
 
 /**
- * A layer an app provides above its page, for menus and lists that would open
- * where something covers the page, such as a native view. It is a second
+ * A layer an app provides above its page, for menus, lists, popovers, tooltips
+ * and dialogs that would open where something covers the page, such as a native
+ * view. It is a second
  * document of the same origin, with the page's styles, over the same window.
  * An app provides it through {@link provideOverlayLayer}.
  *
@@ -1856,6 +1857,11 @@ export interface IOverlayLayer {
    * goes on typing in the page. Where a press in the layer takes the keyboard
    * all the same, the app gives it back to the page once the press has ended;
    * until then the kit doesn't tell the page's field that it lost the focus.
+   * @param from The box it opened from, such as a tooltip's button, in the same
+   * pixels; null or left out when there is none, as for a dialog. A layer that
+   * takes the pointer beyond the place, such as for its shadow, keeps clear of
+   * this box while the keyboard stays in the page, so the button still gets
+   * the pointer.
    * @returns The hold on the layer, or null when the layer can't show it, for
    * example while its styles and fonts still load; it then stays in the page.
    * @example
@@ -1884,11 +1890,11 @@ export interface IOverlayLayer {
    * }
    * ```
    */
-  show(place: DOMRectReadOnly, takesFocus: boolean): IOverlayLayerHold | null;
+  show(place: DOMRectReadOnly, takesFocus: boolean, from?: DOMRectReadOnly | null): IOverlayLayerHold | null;
 }
 
 /**
- * One menu's or list's hold on an {@link IOverlayLayer}, from its opening in
+ * One pane's or dialog's hold on an {@link IOverlayLayer}, from its opening in
  * the layer until {@link IOverlayLayerHold.close}.
  */
 export interface IOverlayLayerHold {
@@ -1906,8 +1912,9 @@ export interface IOverlayLayerHold {
    *
    * @param place The place, in the page's viewport CSS pixels, without its
    * shadow.
+   * @param from The box it opened from now, as for {@link IOverlayLayer.show}.
    */
-  move(place: DOMRectReadOnly): void;
+  move(place: DOMRectReadOnly, from?: DOMRectReadOnly | null): void;
 
   /**
    * Gives the room back, once the menu or list has left the root.
