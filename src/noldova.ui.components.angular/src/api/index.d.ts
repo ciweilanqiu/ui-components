@@ -11344,10 +11344,16 @@ export declare class OverlayBoundsService {
    * `data-nol-chrome`, may also cover that bar, up to a gap from the window's
    * edge, and reach the panels' outer edges at the sides, the theme's
    * `panel-card-margin` look in, so the overlay can end where the bar's
-   * outer controls end. The bounds are right-to-left when the origin is in a
-   * right-to-left layout.
+   * outer controls end. Any other origin whose middle stands within the top
+   * row's height, such as a field of a page that draws that row itself, may
+   * have its overlay over the row too, so the overlay lines up with it, and so
+   * may an origin in an overlay that starts higher than this. The bounds are
+   * right-to-left when the origin is in a right-to-left layout.
    *
    * @param origin The element the overlay opens against.
+   * @param boxOf Measures an element in the window, for an origin whose document
+   * is not the window's, such as one in the layer an app shows overlays in;
+   * the element's own bounding box when left out.
    * @returns The bounds, in viewport CSS pixels, from the viewport's size at
    * the call and the looks kept since they last changed.
    * @example
@@ -11359,7 +11365,7 @@ export declare class OverlayBoundsService {
    * }
    * ```
    */
-  public boundsFor(origin: Element): OverlayBounds;
+  public boundsFor(origin: Element, boxOf?: (element: Element) => DOMRect): OverlayBounds;
 }
 
 /**
