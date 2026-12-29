@@ -262,7 +262,7 @@ export class AddressBarComponent {
 
   protected moveFocus(event: KeyboardEvent): void {
     const count = this.crumbs().length;
-    const isRtl = event.currentTarget instanceof Element && event.currentTarget.matches(DomResources.rightToLeftSelector);
+    const isRtl = DomNode.isElement(event.currentTarget) && event.currentTarget.matches(DomResources.rightToLeftSelector);
     const step = new Map<string, number>([[AddressBarResources.addressRightKey, isRtl ? -1 : 1], [AddressBarResources.addressLeftKey, isRtl ? 1 : -1]]).get(event.key);
     const at = event.key === Resources.homeKey ? 0 : event.key === Resources.endKey ? count - 1 : Object.isUndefined(step) ? null : this.focusAt() + step;
     if (Object.isNull(at) || at < 0 || at >= count)
@@ -319,10 +319,10 @@ export class AddressBarComponent {
   // input and those buttons keeps it, and the lead slot's content counts as outside. A segment losing the focus as the edit starts and
   // takes the segments away ends nothing.
   protected leave(event: FocusEvent): void {
-    if (event.target instanceof Element && !Object.isNull(event.target.closest(AddressBarResources.crumbListSelector)))
+    if (DomNode.isElement(event.target) && !Object.isNull(event.target.closest(AddressBarResources.crumbListSelector)))
       return;
     const next = event.relatedTarget;
-    if (next instanceof Node && this.field().nativeElement.contains(next) && !this.lead().nativeElement.contains(next))
+    if (DomNode.isNode(next) && this.field().nativeElement.contains(next) && !this.lead().nativeElement.contains(next))
       return;
     this.stopEditing(false, true);
   }

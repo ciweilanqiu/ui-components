@@ -20,6 +20,7 @@ import type { ITimeSource } from "../../interfaces/i-time-source.js";
 import type { IPopupTrigger } from "../../interfaces/i-popup-trigger.js";
 import type { ITooltipSource } from "../../interfaces/i-tooltip-source.js";
 import { ClockTokens } from "../../models/clock-tokens.js";
+import { DomNode } from "../../models/dom-node.js";
 import { OverlayAnchoring } from "../../models/overlay-anchoring.js";
 import { OverlayLayerTokens } from "../../models/overlay-layer-tokens.js";
 import type { OverlaySide } from "../../models/overlay-side.js";
@@ -65,7 +66,7 @@ export class TooltipEngine {
       return;
     if (this.isShown)
       event.preventDefault();
-    if (!this.isShown || !(event.target instanceof Node) || !this.host.contains(event.target))
+    if (!this.isShown || !DomNode.isNode(event.target) || !this.host.contains(event.target))
       this.hide();
   };
   private readonly name: WritableSignal<string> = signal(String.empty);
@@ -267,11 +268,11 @@ export class TooltipEngine {
   private leave(event: PointerEvent, overlay: AnchoredOverlay, isFromAnchor: boolean): void {
     const target = event.relatedTarget;
     const toward = isFromAnchor ? overlay.element : this.host;
-    if (target instanceof Node && toward.contains(target))
+    if (DomNode.isNode(target) && toward.contains(target))
       return;
     const boxes = overlay.placedBoxes;
     const crosses = WindowPlaces.crosses(event, overlay.element, this.host);
-    if (!(crosses || target instanceof Node) || Object.isNull(boxes)) {
+    if (!(crosses || DomNode.isNode(target)) || Object.isNull(boxes)) {
       this.scheduleHide();
       return;
     }
@@ -331,7 +332,7 @@ export class TooltipEngine {
   private static textOf(node: Node): string {
     if (node instanceof Text)
       return node.data;
-    if (node instanceof Element && node.getAttribute(DomResources.ariaHiddenAttribute) === DomResources.trueValue)
+    if (DomNode.isElement(node) && node.getAttribute(DomResources.ariaHiddenAttribute) === DomResources.trueValue)
       return String.empty;
     return [...node.childNodes].map(t => TooltipEngine.textOf(t)).join(String.empty);
   }

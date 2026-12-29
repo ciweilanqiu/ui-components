@@ -15,6 +15,7 @@ import { Resources } from "../../../resources.js";
 import { DialogSize } from "../../enums/dialog-size.js";
 import { ComposingKey } from "../../models/composing-key.js";
 import { DialogTokens } from "../../models/dialog-tokens.js";
+import { OverlayLayerTokens } from "../../models/overlay-layer-tokens.js";
 import { ResizeTokens } from "../../models/resize-tokens.js";
 import { FollowingResizeObserver } from "../../services/following-resize-observer.js";
 import { LayerMoves } from "../../services/layer-moves.js";
@@ -61,7 +62,7 @@ export class DialogComponent {
   protected readonly translation: Signal<string | null> = computed(() => this.isShownMaximized() || (this.offset().x === 0 && this.offset().y === 0) ? null : `${this.offset().x}px ${this.offset().y}px`);
 
   public constructor() {
-    const resizes = new FollowingResizeObserver(inject(ResizeTokens.observers), inject(LayerMoves), this.host, () => this.keepInside());
+    const resizes = new FollowingResizeObserver(inject(ResizeTokens.observers), Object.isNull(inject(OverlayLayerTokens.layers)) ? null : inject(LayerMoves), this.host, () => this.keepInside());
     const keys = inject(DialogRef, { optional: true })?.keydownEvents.subscribe(event => this.escape(event));
     inject(DestroyRef).onDestroy(() => {
       keys?.unsubscribe();

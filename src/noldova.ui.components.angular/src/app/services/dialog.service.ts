@@ -38,7 +38,9 @@ export class DialogService {
   private readonly origins: OverlayOriginsService = inject(OverlayOriginsService);
   private readonly layers: OverlayLayers | null = inject(OverlayLayerTokens.layers);
   private readonly returns: WeakMap<Element, readonly Element[]> = new WeakMap();
+  private readonly layered: WeakMap<object, LayeredDialog> = new WeakMap();
   private background: readonly Element[] = [];
+  private layerFrame: Element | null = null;
 
   public get isOpen(): boolean {
     return this.dialog.openDialogs.length > 0;
@@ -49,7 +51,7 @@ export class DialogService {
   }
 
   public open<T>(component: ComponentType<T>, initialFocus: string = DialogServiceResources.dialogCloseSelector, returnFocus: HTMLElement | null = null,
-    layerUse: OverlayLayerUse = OverlayLayerUse.TakingFocus): DialogRef<unknown, T> {
+    layerUse: OverlayLayerUse.Never | OverlayLayerUse.TakingFocus = OverlayLayerUse.TakingFocus): DialogRef<unknown, T> {
     const titleId = `${DialogServiceResources.dialogTitleIdPrefix}${DialogService.count++}`;
     const opener = Object.isNull(this.layers) ? this.document.activeElement : this.layers.focused();
     const returns = this.findReturns(opener, returnFocus);
@@ -77,13 +79,14 @@ export class DialogService {
     const layered = this.layer(reference.overlayRef, layerUse, earlier.at(-1)?.overlayRef.overlayElement ?? opener);
     this.returns.set(reference.overlayRef.overlayElement, returns);
     backdrop.addEventListener(Resources.mousedownEvent, event => event.preventDefault());
-    // For the same reason it would take the focus from what has it in the layer's dialog.
-    backdrop.addEventListener(Resources.clickEvent, event => {
-      if (!Object.isNullOrUndefined(layered?.layer) && !Object.isNull(DomNode.focusedIn(reference.overlayRef.overlayElement)))
-        event.stopImmediatePropagation();
-    }, { capture: true });
     if (this.dialog.openDialogs.length === 1)
       this.makeBackgroundInert();
+    if (!Object.isNull(layered)) {
+      this.layered.set(reference, layered);
+      this.keepFocusOnPress(reference.overlayRef, backdrop, layered);
+      this.freeLayer();
+      afterNextRender({ read: () => this.unhideLayer() }, { injector: this.injector });
+    }
     const options: FocusOptions & { focusVisible: boolean } = { focusVisible: byKey };
     const focusFirst = (): void => {
       const first = reference.overlayRef.overlayElement.querySelector<HTMLElement>(initialFocus);
@@ -99,15 +102,22 @@ export class DialogService {
       const focused = (layer ?? this.document).activeElement;
       layered?.close();
       this.returnFocus(focused, returns);
-      // The layer takes every press in the window for as long as it shows anything, a fading ground too.
-      if (Object.isNull(layer) && this.dialog.openDialogs.every(t => earlier.includes(t)))
+      if (this.dialog.openDialogs.every(t => earlier.includes(t)))
         this.fadeOut(container, backdrop, shown);
     });
     return reference;
   }
 
-  private layer(overlay: OverlayRef, layerUse: OverlayLayerUse, origin: Element | null): LayeredDialog | null {
-    return Object.isNull(this.layers) ? null : new LayeredDialog(this.layers, overlay, layerUse, origin, this.injector);
+  private layer(overlay: OverlayRef, layerUse: OverlayLayerUse.Never | OverlayLayerUse.TakingFocus, origin: Element | null): LayeredDialog | null {
+    return Object.isNull(this.layers) ? null : new LayeredDialog(this.layers, overlay, layerUse, origin, this.injector, () => this.freeLayer());
+  }
+
+  // The CDK looks for the focus in the page alone, so a press on the ground would take it from what has it in the layer's dialog.
+  private keepFocusOnPress(overlay: OverlayRef, backdrop: HTMLElement, layered: LayeredDialog): void {
+    backdrop.addEventListener(Resources.clickEvent, event => {
+      if (!Object.isNull(layered.layer) && !Object.isNull(DomNode.focusedIn(overlay.overlayElement)))
+        event.stopImmediatePropagation();
+    }, { capture: true });
   }
 
   private fadeOut(container: HTMLElement, backdrop: HTMLElement, shown: string): void {
@@ -115,12 +125,21 @@ export class DialogService {
       return;
     const host = this.document.createElement(DialogServiceResources.backdropHostTag);
     host.classList.add(DialogServiceResources.overlayPopoverClass);
-    host.popover = DialogServiceResources.manualPopover;
     backdrop.style.pointerEvents = DialogServiceResources.noPointerEvents;
     backdrop.style.opacity = shown;
     host.append(backdrop);
-    container.append(host);
-    host.showPopover();
+    // The layer takes every press in the window while it shows anything, so the ground fades there only over a dialog that is still in it.
+    const lower = this.dialog.openDialogs.map(t => this.layered.get(t)?.root).findLast(t => !Object.isNullOrUndefined(t));
+    if (Object.isNullOrUndefined(lower)) {
+      host.popover = DialogServiceResources.manualPopover;
+      container.append(host);
+      host.showPopover();
+    }
+    else {
+      host.style.position = DialogServiceResources.inLayerPosition;
+      host.style.zIndex = DialogServiceResources.overDialogIndex;
+      lower.append(host);
+    }
     void getComputedStyle(backdrop).opacity;
     backdrop.style.removeProperty(DialogServiceResources.opacityProperty);
     backdrop.classList.remove(DialogServiceResources.backdropShowingClass);
@@ -141,18 +160,46 @@ export class DialogService {
 
   private makeBackgroundInert(): void {
     const container = this.overlays.getContainerElement();
-    this.background = [...(container.parentElement as HTMLElement).children]
-      .filter(t => t !== container && ![DialogServiceResources.inertAttribute, DialogServiceResources.ariaLiveAttribute, DialogServiceResources.popoverAttribute].some(u => t.hasAttribute(u)));
+    const kept = Object.isNull(this.layerFrame) ? [container] : [container, this.layerFrame];
+    this.background = DialogService.around(container.parentElement as HTMLElement, kept)
+      .filter(t => ![DialogServiceResources.inertAttribute, DialogServiceResources.ariaLiveAttribute, DialogServiceResources.popoverAttribute].some(u => t.hasAttribute(u)));
     for (const element of this.background)
       element.setAttribute(DialogServiceResources.inertAttribute, "");
+  }
+
+  // A layer in a frame of this page is behind the dialogs as the rest of the page is, unless it shows one of them.
+  private freeLayer(): void {
+    const layer = this.dialog.openDialogs.map(t => this.layered.get(t)?.layer).find(t => !Object.isNullOrUndefined(t));
+    const frame = layer?.defaultView?.frameElement ?? null;
+    if (frame === this.layerFrame)
+      return;
+    this.layerFrame = frame;
+    this.liftBackground();
+    this.makeBackgroundInert();
+    this.unhideLayer();
+  }
+
+  // The CDK hides everything beside its container from assistive technology, in the first dialog's first render.
+  private unhideLayer(): void {
+    const page = this.overlays.getContainerElement().parentElement as HTMLElement;
+    [...page.children].find(t => t.contains(this.layerFrame))?.removeAttribute(DialogServiceResources.ariaHiddenAttribute);
   }
 
   private liftInert(): void {
     if (this.isOpen)
       return;
+    this.liftBackground();
+    this.layerFrame = null;
+  }
+
+  private liftBackground(): void {
     for (const element of this.background)
       element.removeAttribute(DialogServiceResources.inertAttribute);
     this.background = [];
+  }
+
+  private static around(parent: Element, kept: readonly Element[]): readonly Element[] {
+    return [...parent.children].filter(t => !kept.includes(t)).flatMap(t => kept.some(u => t.contains(u)) ? DialogService.around(t, kept) : [t]);
   }
 
   private findReturns(opener: Element | null, owner: HTMLElement | null): readonly Element[] {

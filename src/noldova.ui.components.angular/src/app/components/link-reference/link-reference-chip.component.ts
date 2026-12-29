@@ -158,7 +158,7 @@ export class LinkReferenceChipComponent {
 
   protected leaveFocus(event: FocusEvent): void {
     const target = event.relatedTarget;
-    if (!(target instanceof Node) || this.overlay?.element.contains(target) !== true)
+    if (!DomNode.isNode(target) || this.overlay?.element.contains(target) !== true)
       this.hide();
   }
 
@@ -210,7 +210,7 @@ export class LinkReferenceChipComponent {
       const target = event.relatedTarget;
       if (!this.windowFocus.hasFocus())
         return;
-      if (!(target instanceof Node) || (!overlay.element.contains(target) && !this.host.contains(target)))
+      if (!DomNode.isNode(target) || (!overlay.element.contains(target) && !this.host.contains(target)))
         this.hide();
     });
   }
@@ -230,12 +230,12 @@ export class LinkReferenceChipComponent {
 
   private leave(event: PointerEvent, from: HTMLElement, toward: HTMLElement): void {
     const target = event.relatedTarget;
-    if (target instanceof Node && toward.contains(target))
+    if (DomNode.isNode(target) && toward.contains(target))
       return;
     const point = this.places.pointOf(event);
     const area = new PointerGraceArea(point, this.places.boxOf(from), this.places.boxOf(toward));
     const crosses = WindowPlaces.crosses(event, from, toward);
-    if (!(crosses || target instanceof Node) || !area.contains(point)) {
+    if (!(crosses || DomNode.isNode(target)) || !area.contains(point)) {
       this.hide();
       return;
     }
@@ -244,7 +244,7 @@ export class LinkReferenceChipComponent {
     if (crosses)
       this.cancelHide = this.timeSource.after(() => this.hide(), WindowPlaces.handoverTime);
     const move = (moved: PointerEvent): void => {
-      if (moved.target instanceof Node && toward.contains(moved.target))
+      if (DomNode.isNode(moved.target) && toward.contains(moved.target))
         this.cancelPending();
       else if (!area.contains(this.places.pointOf(moved)))
         this.hide();

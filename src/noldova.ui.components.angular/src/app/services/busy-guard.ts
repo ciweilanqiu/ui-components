@@ -7,6 +7,7 @@
  */
 
 import { BusyGuardResources } from "./busy-guard.resources.js";
+import { DomNode } from "../models/dom-node.js";
 
 export class BusyGuard {
   public static watch(host: HTMLElement, isBusy: () => boolean): void {
@@ -24,6 +25,6 @@ export class BusyGuard {
     if (!(event instanceof KeyboardEvent))
       return true;
     return BusyGuardResources.busyActivationKeys.includes(event.key)
-      || (BusyGuardResources.busyMenuKeys.includes(event.key) && event.target instanceof Element && event.target.hasAttribute(BusyGuardResources.ariaHasPopupAttribute));
+      || (BusyGuardResources.busyMenuKeys.includes(event.key) && DomNode.isElement(event.target) && event.target.hasAttribute(BusyGuardResources.ariaHasPopupAttribute));
   }
 }

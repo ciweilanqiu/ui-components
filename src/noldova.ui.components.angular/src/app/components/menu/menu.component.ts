@@ -21,6 +21,7 @@ import { MenuNoteComponent } from "./menu-note.component.js";
 import { MenuOpensOnDirective } from "./menu-opens-on.directive.js";
 import { MenuRow } from "./menu-row.js";
 import { MenuResources } from "./menu.resources.js";
+import { DomNode } from "../../models/dom-node.js";
 
 @Component({
   selector: "nol-menu",
@@ -123,7 +124,7 @@ export class MenuComponent {
     const held: Element[] = [];
     const holdEnter = (event: MouseEvent): void => {
       event.stopPropagation();
-      if (event.target instanceof Element)
+      if (DomNode.isElement(event.target))
         held.push(event.target);
     };
     const stop = (): void => {

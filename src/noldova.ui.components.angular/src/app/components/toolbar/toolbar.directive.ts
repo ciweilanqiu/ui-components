@@ -14,6 +14,7 @@ import { ToolbarOrientation } from "../../enums/toolbar-orientation.js";
 import { DomResources } from "../../../dom-resources.js";
 import { ToolbarItemDirective } from "./toolbar-item.directive.js";
 import { ToolbarResources } from "./toolbar.resources.js";
+import { DomNode } from "../../models/dom-node.js";
 
 @Directive({
   selector: "[nolToolbar]",
@@ -77,14 +78,14 @@ export class ToolbarDirective {
 
   protected leave(event: FocusEvent): void {
     const { relatedTarget, target } = event;
-    if (relatedTarget instanceof Node && this.host.contains(relatedTarget))
+    if (DomNode.isNode(relatedTarget) && this.host.contains(relatedTarget))
       return;
-    if (relatedTarget instanceof Node && relatedTarget.isConnected) {
+    if (DomNode.isNode(relatedTarget) && relatedTarget.isConnected) {
       this.hasFocus = false;
       return;
     }
     queueMicrotask(() => {
-      if (target instanceof Node && target.isConnected && !this.host.contains(this.host.ownerDocument.activeElement))
+      if (DomNode.isNode(target) && target.isConnected && !this.host.contains(this.host.ownerDocument.activeElement))
         this.hasFocus = false;
     });
   }

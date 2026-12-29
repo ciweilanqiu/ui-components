@@ -22,6 +22,7 @@ import { ColorChoicesResources } from "../../models/color-choices.resources.js";
 import { ColorChooserInherited } from "../../models/color-chooser-inherited.js";
 import { ColorChooserItem } from "../../models/color-chooser-item.js";
 import { DefaultTheme } from "../../models/default-theme.js";
+import { DomNode } from "../../models/dom-node.js";
 import type { Theme } from "../../models/theme.js";
 import { Announcer } from "../../services/announcer.js";
 import { ColorPickerComponent } from "../color-picker/color-picker.component.js";
@@ -108,7 +109,7 @@ export class ColorChooserComponent implements FormValueControl<string | null> {
 
   protected leave(event: FocusEvent): void {
     const next = event.relatedTarget;
-    const isInside = next instanceof Element && (this.host.nativeElement.contains(next) || !Object.isNull(next.closest(`#${this.pickerId}`)));
+    const isInside = DomNode.isElement(next) && (this.host.nativeElement.contains(next) || !Object.isNull(next.closest(`#${this.pickerId}`)));
     if (!isInside)
       this.touch.emit();
   }

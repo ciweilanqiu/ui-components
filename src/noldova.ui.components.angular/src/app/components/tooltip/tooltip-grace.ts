@@ -6,6 +6,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+import { DomNode } from "../../models/dom-node.js";
 import type { PointerGraceArea } from "../../models/pointer-grace-area.js";
 import { DomResources } from "../../../dom-resources.js";
 
@@ -18,7 +19,7 @@ export class TooltipGrace {
   private readonly reached: () => void;
   private readonly left: () => void;
   private readonly move: (moved: PointerEvent) => void = moved => {
-    if (moved.target instanceof Node && this.toward.contains(moved.target))
+    if (DomNode.isNode(moved.target) && this.toward.contains(moved.target))
       this.reached();
     else if (!this.area.contains(new DOMPoint(moved.clientX, moved.clientY)))
       this.left();

@@ -108,7 +108,7 @@ export class SelectComponent {
     }
     const overlay = new AnchoredOverlay(this.injector, Resources.dropdownPaneClass, OverlayLayerUse.TakingFocus);
     overlay.outsidePointerEvents.subscribe(event => {
-      if (!(event.target instanceof Node && button.contains(event.target)))
+      if (!(DomNode.isNode(event.target) && button.contains(event.target)))
         this.close();
     });
     overlay.keydownEvents.subscribe(event => {

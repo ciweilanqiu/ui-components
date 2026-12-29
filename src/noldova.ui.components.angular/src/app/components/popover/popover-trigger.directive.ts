@@ -164,7 +164,7 @@ export class PopoverTriggerDirective {
     if (!this.isHeldByFocus || this.isPinned || Object.isNull(pane))
       return;
     const target = event.relatedTarget;
-    if (!(target instanceof Element && this.origins.leadsTo(target, [this.host, pane.element])))
+    if (!(DomNode.isElement(target) && this.origins.leadsTo(target, [this.host, pane.element])))
       this.close();
   }
 
@@ -217,7 +217,7 @@ export class PopoverTriggerDirective {
   private openOverlay(layerUse: OverlayLayerUse): AnchoredOverlay {
     const overlay = new AnchoredOverlay(this.injector, PopoverTriggerResources.popoverPaneClass, layerUse);
     overlay.outsidePointerEvents.subscribe(event => {
-      if (!(event.target instanceof Node && this.host.contains(event.target)))
+      if (!(DomNode.isNode(event.target) && this.host.contains(event.target)))
         this.close();
     });
     overlay.keydownEvents.subscribe(event => this.closeFromKeyboard(event, overlay.element));
@@ -264,11 +264,11 @@ export class PopoverTriggerDirective {
   private leave(event: PointerEvent, overlay: AnchoredOverlay, isFromTrigger: boolean): void {
     const target = event.relatedTarget;
     const toward = isFromTrigger ? overlay.element : this.host;
-    if (target instanceof Node && toward.contains(target))
+    if (DomNode.isNode(target) && toward.contains(target))
       return;
     const boxes = overlay.placedBoxes;
     const crosses = WindowPlaces.crosses(event, overlay.element, this.host);
-    if (!(crosses || target instanceof Node) || Object.isNull(boxes)) {
+    if (!(crosses || DomNode.isNode(target)) || Object.isNull(boxes)) {
       this.scheduleHide();
       return;
     }
@@ -283,7 +283,7 @@ export class PopoverTriggerDirective {
     if (crosses)
       this.cancelHide = this.timeSource.after(() => this.close(), WindowPlaces.handoverTime);
     const move = (moved: PointerEvent): void => {
-      if (moved.target instanceof Node && toward.contains(moved.target))
+      if (DomNode.isNode(moved.target) && toward.contains(moved.target))
         this.cancelPending();
       else if (!area.contains(this.places.pointOf(moved)))
         this.scheduleHide();

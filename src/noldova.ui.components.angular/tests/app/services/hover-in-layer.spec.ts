@@ -39,6 +39,7 @@ import { TwoWindowsFixture } from "../../fixtures/two-windows.fixture";
     <button type="button" class="card" style="position: fixed; top: 100px; left: 300px;" [nolPopoverTrigger]="card" [nolPopoverOpenOn]="hover" [nolPopoverPins]="true">Usage</button>
     <button type="button" class="click" style="position: fixed; top: 100px; left: 500px;" [nolPopoverTrigger]="card">Details</button>
     <a nol-link-reference-chip class="chip" href="https://code.example/12" style="position: fixed; top: 300px; left: 100px;" [reference]="reference()"></a>
+    <input class="field" aria-label="Note" style="position: fixed; top: 400px; left: 100px;" />
     <ng-template #card><div nolPopover label="Details"><button type="button" class="inside">Reset</button></div></ng-template>
   `
 })
@@ -134,6 +135,39 @@ describe("What the pointer opens, in the app's layer", () => {
 
     expect(from).toEqual(host(name).getBoundingClientRect().toJSON());
     expect([takesFocus, onWay, over, isShown(pane), document.activeElement]).toEqual([[false], true, true, true, host(name)]);
+  });
+
+  it.each(panes)("keeps the pane of the %s while the pointer rests on a part the layer's own document made", async (name, pane) => {
+    await hoverAsync(name);
+    const icon = inLayer(pane).appendChild(layer.document.createElement("i"));
+    icon.textContent = "i";
+    const isBelow = inLayer(pane).getBoundingClientRect().top + layer.frame.getBoundingClientRect().top > host(name).getBoundingClientRect().top;
+    send(host(name), "pointerleave", isBelow);
+    send(icon, "pointermove", !isBelow);
+    time.advance(WindowPlaces.handoverTime * 10);
+
+    expect(isShown(pane)).toBe(true);
+  });
+
+  it.each([["the layer", true], ["the page", false]])("asks for no keyboard on the next hover of a link whose card the person entered in %s", async (_place, isCovered) => {
+    if (!isCovered)
+      layer.areas.set([]);
+    host("chip").focus();
+    await hoverAsync("chip");
+    windows.give(isCovered ? layer.document : document);
+    await userEvent.keyboard("{Tab}");
+    await settledAsync();
+    await userEvent.keyboard("{Shift>}{Tab}{/Shift}");
+    await settledAsync();
+    layer.cover();
+    windows.give(document);
+    host("field").focus();
+    await settledAsync();
+    await hoverAsync("chip");
+    await userEvent.keyboard("ab");
+
+    expect([layer.open.map(t => t.takesFocus), isShown(".nol-link-reference-card-pane")]).toEqual([[false], true]);
+    expect(DomFixture.oneOf(DomFixture.host(fixture), ".field", HTMLInputElement).value).toBe("ab");
   });
 
   it.each(panes)("hides the pane of the %s once the pointer has left the window from it or from what opened it", async (name, pane) => {
