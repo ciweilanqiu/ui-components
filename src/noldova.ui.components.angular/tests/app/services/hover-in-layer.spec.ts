@@ -199,14 +199,15 @@ describe("What the pointer opens, in the app's layer", () => {
 
   it.each(panes)("keeps the pane of the %s while the pointer crosses the gap to it and back slowly", async (name, pane) => {
     await hoverAsync(name);
-    const layerTop = layer.frame.getBoundingClientRect().top;
+    const { left: layerLeft, top: layerTop } = layer.frame.getBoundingClientRect();
     const place = inLayer(pane).getBoundingClientRect();
     const box = host(name).getBoundingClientRect();
     const isBelow = place.top + layerTop > box.top;
     const middle = isBelow ? (box.bottom + place.top + layerTop) / 2 : (box.top + place.bottom + layerTop) / 2;
+    const halfway = (box.left + box.width / 2 + place.left + layerLeft + place.width / 2) / 2;
     const crossed: boolean[] = [];
     const rest = (): void => {
-      document.body.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerType: "mouse", clientX: box.left + box.width / 2, clientY: middle }));
+      document.body.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerType: "mouse", clientX: halfway, clientY: middle }));
       time.advance(WindowPlaces.handoverTime * 2);
       crossed.push(isShown(pane));
     };
