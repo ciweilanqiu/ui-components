@@ -439,7 +439,8 @@ export class AddressBarComponent {
     this.stopEditing(false, true);
     if (this.keepsFocus())
       afterNextRender(() => {
-        if (new Set<Element | null>([null, document.body]).has(document.activeElement))
+        const { activeElement, body } = this.field().nativeElement.ownerDocument;
+        if (Object.isNull(activeElement) || activeElement === body)
           this.focusCurrent();
       }, { injector: this.injector });
   }

@@ -248,17 +248,24 @@ export class LinkReferenceChipComponent {
         this.cancelPending();
       else if (!area.contains(this.places.pointOf(moved)))
         this.hide();
+      else
+        this.endHandover();
     };
     this.document.addEventListener(DomResources.pointermoveEvent, move, { capture: true, passive: true });
     this.stopGrace = () => this.document.removeEventListener(DomResources.pointermoveEvent, move, { capture: true });
   }
 
+  // A move heard in the gap says that the pointer is still over one of the windows.
+  private endHandover(): void {
+    this.cancelHide?.();
+    this.cancelHide = null;
+  }
+
   private cancelPending(): void {
     this.cancelShow?.();
-    this.cancelHide?.();
+    this.endHandover();
     this.stopGrace?.();
     this.cancelShow = null;
-    this.cancelHide = null;
     this.stopGrace = null;
   }
 }

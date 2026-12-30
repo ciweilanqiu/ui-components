@@ -128,7 +128,8 @@ export class TabComponent {
       this.hadField = !Object.isUndefined(field);
       this.stopWaitingOnMenu();
       if (Object.isUndefined(field)) {
-        if (hadField && this.isFieldFocused && (Object.isNull(this.document.activeElement) || this.document.activeElement === this.document.body))
+        const { activeElement, body } = this.host.ownerDocument;
+        if (hadField && this.isFieldFocused && (Object.isNull(activeElement) || activeElement === body))
           this.host.focus();
         this.isFieldFocused = false;
         return;

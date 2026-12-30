@@ -21,6 +21,7 @@ import { PopoverOpening } from "../../enums/popover-opening.js";
 import type { ITimeSource } from "../../interfaces/i-time-source.js";
 import { ClockTokens } from "../../models/clock-tokens.js";
 import { ComposingKey } from "../../models/composing-key.js";
+import { DomEvent } from "../../models/dom-event.js";
 import { DomNode } from "../../models/dom-node.js";
 import { KeyboardStops } from "../../models/keyboard-stops.js";
 import { OverlayAnchoring } from "../../models/overlay-anchoring.js";
@@ -226,6 +227,7 @@ export class PopoverTriggerDirective {
       if (this.opensOnHover && !this.isHeldByFocus && !this.isPinned && event.pointerType !== PopoverTriggerResources.touchPointerType)
         this.leave(event, overlay, false);
     });
+    overlay.element.addEventListener(DomResources.pointerDownEvent, () => this.followPress(overlay));
     overlay.element.addEventListener(PopoverTriggerResources.focusOutEvent, event => this.leaveFocus(event));
     overlay.element.addEventListener(Resources.clickEvent, event => {
       if (this.pinsOnClick && this.overlay === overlay && PopoverTriggerDirective.isMouseClick(event)) {
@@ -246,6 +248,17 @@ export class PopoverTriggerDirective {
     }
     this.opened.emit();
     return overlay;
+  }
+
+  // The app's layer gives the keyboard back to the page after a press in a popover that keeps the focus there, so one that put the focus on a part
+  // of it takes the keyboard, once its click has come too: the popover changes its place in the layer for it.
+  private followPress(overlay: AnchoredOverlay): void {
+    overlay.element.ownerDocument.addEventListener(PopoverTriggerResources.pointerUpEvent, () => {
+      this.timeSource.after(() => {
+        if (this.overlay === overlay && !Object.isNull(DomNode.focusedIn(overlay.element)))
+          overlay.takeFocus();
+      }, 0);
+    }, { capture: true, once: true });
   }
 
   private closeFromKeyboard(event: KeyboardEvent, pane: HTMLElement): void {
@@ -287,6 +300,8 @@ export class PopoverTriggerDirective {
         this.cancelPending();
       else if (!area.contains(this.places.pointOf(moved)))
         this.scheduleHide();
+      else
+        this.endHandover();
     };
     this.document.addEventListener(DomResources.pointermoveEvent, move, { capture: true, passive: true });
     this.stopGrace = () => this.document.removeEventListener(DomResources.pointermoveEvent, move, { capture: true });
@@ -297,22 +312,22 @@ export class PopoverTriggerDirective {
     this.cancelHide = this.timeSource.after(() => this.close(), TooltipDirectiveResources.tooltipHideDelay);
   }
 
+  // A move heard in the gap says that the pointer is still over one of the windows.
+  private endHandover(): void {
+    this.cancelHide?.();
+    this.cancelHide = null;
+  }
+
   private cancelPending(): void {
     this.cancelShow?.();
-    this.cancelHide?.();
+    this.endHandover();
     this.stopGrace?.();
     this.cancelShow = null;
-    this.cancelHide = null;
     this.stopGrace = null;
   }
 
   private static isMouseClick(event: Event): boolean {
-    return PopoverTriggerDirective.isPointerEvent(event) && !String.isNullOrEmpty(event.pointerType) && event.pointerType !== PopoverTriggerResources.touchPointerType;
-  }
-
-  // By its field, as an event of the layer's window has that window's class.
-  private static isPointerEvent(event: Event): event is PointerEvent {
-    return PopoverTriggerResources.pointerTypeField in event;
+    return DomEvent.isPointer(event) && !String.isNullOrEmpty(event.pointerType) && event.pointerType !== PopoverTriggerResources.touchPointerType;
   }
 
   private static isLeaving(event: KeyboardEvent, pane: HTMLElement): boolean {

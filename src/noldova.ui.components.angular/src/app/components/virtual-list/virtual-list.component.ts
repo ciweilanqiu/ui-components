@@ -436,7 +436,7 @@ export class VirtualListComponent<T> {
     });
     effect(() => {
       const jump = this.jumpButton()?.nativeElement;
-      if (!this.isFollowing() && !this.isJumpHeld() || Object.isUndefined(jump) || this.document.activeElement !== jump)
+      if (!this.isFollowing() && !this.isJumpHeld() || Object.isUndefined(jump) || this.focusedElement() !== jump)
         return;
       this.viewport().nativeElement.focus({ preventScroll: true });
     });
@@ -446,7 +446,7 @@ export class VirtualListComponent<T> {
         return;
       this.isRetryHeld = false;
       afterNextRender(() => {
-        if (this.isFocusOnPage() || this.viewport().nativeElement.contains(this.document.activeElement))
+        if (this.isFocusOnPage() || this.viewport().nativeElement.contains(this.focusedElement()))
           button.focus();
       }, { injector: this.injector });
     });
@@ -633,7 +633,7 @@ export class VirtualListComponent<T> {
         this.drop();
     };
     for (const type of VirtualListResources.virtualListPressEnds)
-      this.document.addEventListener(type, release, { capture: true, signal: pressing.signal });
+      this.element.nativeElement.ownerDocument.addEventListener(type, release, { capture: true, signal: pressing.signal });
     window.addEventListener(Resources.blurEvent, release, { signal: pressing.signal });
     this.pressing = pressing;
     const viewport = this.viewport().nativeElement;
@@ -705,7 +705,7 @@ export class VirtualListComponent<T> {
   }
 
   protected retry(event: MouseEvent): void {
-    const isFromKeys = event.detail === 0 && event.currentTarget === this.document.activeElement;
+    const isFromKeys = event.detail === 0 && event.currentTarget === this.focusedElement();
     this.state().cache.retry();
     if (!isFromKeys)
       return;
@@ -904,7 +904,7 @@ export class VirtualListComponent<T> {
     const isFilled = this.fillNow(this.lightKeys(t => ledger.offsetOf(t.index) + t.height > top && ledger.offsetOf(t.index) < top + this.viewHeight()));
     this.lightRows.slow();
     if (isFilled && isOnLight && (event.button === Resources.primaryButton || event.button === Resources.middleButton) && event.pointerType === VirtualListResources.virtualListMouse)
-      new VirtualLightPress(this.document, event, signal);
+      new VirtualLightPress(this.element.nativeElement.ownerDocument, event, signal);
   }
 
   private fillSelected(): void {
@@ -1471,7 +1471,7 @@ export class VirtualListComponent<T> {
 
   private pendFocus(): void {
     this.isFocusPending = true;
-    this.focusFrom = this.document.activeElement;
+    this.focusFrom = this.focusedElement();
   }
 
   private drag(top: number, moved: number, held: number): void {
@@ -2100,7 +2100,7 @@ export class VirtualListComponent<T> {
       return;
     }
     // A row waiting for its item gives up the focus it waits for once the person, or the app, has put the focus anywhere else outside the list.
-    const active = this.document.activeElement;
+    const active = this.focusedElement();
     if (this.isFocusPending && !this.isFocusOnPage() && active !== this.focusFrom && !viewport.contains(active))
       this.isFocusPending = false;
     // A feed's row found hidden once its item came hands the focus waiting for it to the next row the feed draws.
@@ -2118,15 +2118,20 @@ export class VirtualListComponent<T> {
     }
     const row = viewport.querySelector<HTMLElement>(VirtualListResources.formatVirtualListRowSelector(stop));
     // A feed's row takes the focus once its item is bound, a render after the row is drawn.
-    if (Object.isNull(row) || !row.hasAttribute(VirtualListResources.virtualListTabIndexAttribute) || !(this.isFocusPending || this.isFocused() && !row.contains(this.document.activeElement)))
+    if (Object.isNull(row) || !row.hasAttribute(VirtualListResources.virtualListTabIndexAttribute) || !(this.isFocusPending || this.isFocused() && !row.contains(this.focusedElement())))
       return;
     this.isFocusPending = false;
     row.focus({ preventScroll: true });
   }
 
+  // In the document the list stands in, which is the layer's for a list in a dialog there.
+  private focusedElement(): Element | null {
+    return this.element.nativeElement.ownerDocument.activeElement;
+  }
+
   private isFocusOnPage(): boolean {
-    const active = this.document.activeElement;
-    return Object.isNull(active) || active === this.document.body;
+    const active = this.focusedElement();
+    return Object.isNull(active) || active === active.ownerDocument.body;
   }
 
   // A held drag places the rows inside the held height: whole pixels of padding, and the part of a pixel left as each rendered row's own offset.

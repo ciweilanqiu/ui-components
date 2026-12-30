@@ -16,6 +16,7 @@ import { LinkReferenceChipComponent } from "../../../src/app/components/link-ref
 import { PopoverTriggerDirective } from "../../../src/app/components/popover/popover-trigger.directive";
 import { PopoverDirective } from "../../../src/app/components/popover/popover.directive";
 import { TooltipDirective } from "../../../src/app/components/tooltip/tooltip.directive";
+import { LinkGesture } from "../../../src/app/enums/link-gesture";
 import { PopoverOpening } from "../../../src/app/enums/popover-opening";
 import { ClockTokens } from "../../../src/app/models/clock-tokens";
 import { LinkReference } from "../../../src/app/models/link-reference";
@@ -37,10 +38,10 @@ import { TwoWindowsFixture } from "../../fixtures/two-windows.fixture";
   template: `
     <button type="button" class="tip" style="position: fixed; top: 100px; left: 100px;" nolTooltip="Opens in a new tab">Open</button>
     <button type="button" class="card" style="position: fixed; top: 100px; left: 300px;" [nolPopoverTrigger]="card" [nolPopoverOpenOn]="hover" [nolPopoverPins]="true">Usage</button>
-    <button type="button" class="click" style="position: fixed; top: 100px; left: 500px;" [nolPopoverTrigger]="card">Details</button>
+    <button type="button" #click class="click" style="position: fixed; top: 100px; left: 500px;" [nolPopoverTrigger]="card">Details</button>
     <a nol-link-reference-chip class="chip" href="https://code.example/12" style="position: fixed; top: 300px; left: 100px;" [reference]="reference()"></a>
     <input class="field" aria-label="Note" style="position: fixed; top: 400px; left: 100px;" />
-    <ng-template #card><div nolPopover label="Details"><button type="button" class="inside">Reset</button></div></ng-template>
+    <ng-template #card><div nolPopover label="Details"><button type="button" class="inside">Reset</button><input class="name" aria-label="Name" /></div></ng-template>
   `
 })
 class HoverHostComponent {
@@ -50,6 +51,7 @@ class HoverHostComponent {
     title: "Keep links readable", location: "example/app #12", locationHref: "https://code.example/app"
   }));
   public readonly chip = viewChild.required(LinkReferenceChipComponent);
+  public readonly click = viewChild.required("click", { read: PopoverTriggerDirective });
 }
 
 describe("What the pointer opens, in the app's layer", () => {
@@ -195,6 +197,31 @@ describe("What the pointer opens, in the app's layer", () => {
     expect([seen, layer.open.length]).toEqual([[true, false, true, false], 0]);
   });
 
+  it.each(panes)("keeps the pane of the %s while the pointer crosses the gap to it and back slowly", async (name, pane) => {
+    await hoverAsync(name);
+    const layerTop = layer.frame.getBoundingClientRect().top;
+    const place = inLayer(pane).getBoundingClientRect();
+    const box = host(name).getBoundingClientRect();
+    const isBelow = place.top + layerTop > box.top;
+    const middle = isBelow ? (box.bottom + place.top + layerTop) / 2 : (box.top + place.bottom + layerTop) / 2;
+    const crossed: boolean[] = [];
+    const rest = (): void => {
+      document.body.dispatchEvent(new PointerEvent("pointermove", { bubbles: true, pointerType: "mouse", clientX: box.left + box.width / 2, clientY: middle }));
+      time.advance(WindowPlaces.handoverTime * 2);
+      crossed.push(isShown(pane));
+    };
+    leave(host(name), isBelow);
+    rest();
+    send(inLayer(pane), "pointermove", !isBelow);
+    leave(inLayer(pane), !isBelow);
+    rest();
+    send(host(name), "pointermove", isBelow);
+    send(host(name), "pointerenter", isBelow);
+    time.advance(WindowPlaces.handoverTime * 10);
+
+    expect([crossed, isShown(pane)]).toEqual([[true, true], true]);
+  });
+
   it("hides the tooltip at once when the pointer goes on from it to another part of the page", async () => {
     await hoverAsync("tip");
     const isBelow = inLayer(".nol-tooltip-pane").getBoundingClientRect().top + layer.frame.getBoundingClientRect().top > host("tip").getBoundingClientRect().top;
@@ -254,6 +281,56 @@ describe("What the pointer opens, in the app's layer", () => {
     await settledAsync();
 
     expect([inPage, layer.open.map(t => t.takesFocus), layer.document.activeElement?.classList.contains("nol-popover")]).toEqual([[0, true], [true], true]);
+  });
+
+  it.each([["hovered", true], ["opened without the focus", false]])("takes the keyboard for a popover that was %s once a press put the focus on its field", async (_how, isHovered) => {
+    host("field").focus();
+    if (isHovered)
+      await hoverAsync("card");
+    else {
+      fixture.componentInstance.click().openWithoutFocus();
+      await settledAsync();
+    }
+    const before = layer.open.map(t => t.takesFocus);
+    const name = inLayer(".name");
+    const view = layer.document.defaultView as Window & typeof globalThis;
+    name.dispatchEvent(new view.PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse" }));
+    name.focus();
+    name.dispatchEvent(new view.PointerEvent("pointerup", { bubbles: true, pointerType: "mouse" }));
+    const during = layer.open.map(t => t.takesFocus);
+    time.advance(0);
+    await settledAsync();
+
+    expect([before, during, layer.open.map(t => t.takesFocus)]).toEqual([[false], [false], [true]]);
+    expect(layer.document.activeElement).toBe(inLayer(".name"));
+  });
+
+  it("leaves the keyboard in the page after a press in a popover that put the focus on none of its parts, or closed it", async () => {
+    const view = layer.document.defaultView as Window & typeof globalThis;
+    const press = (): void => {
+      for (const type of ["pointerdown", "pointerup"])
+        inLayer(".name").dispatchEvent(new view.PointerEvent(type, { bubbles: true, pointerType: "mouse" }));
+    };
+    await hoverAsync("card");
+    press();
+    time.advance(0);
+    const kept = layer.open.map(t => t.takesFocus);
+    press();
+    LayerPressFixture.press(document.body);
+    time.advance(0);
+    await settledAsync();
+
+    expect([kept, layer.open.length]).toEqual([[false], 0]);
+  });
+
+  it("tells of a middle click on a link in the card in the layer", async () => {
+    const gestures: LinkGesture[] = [];
+    fixture.componentInstance.chip().linkActivate.subscribe(t => gestures.push(t.gesture));
+    await hoverAsync("chip");
+    const view = layer.document.defaultView as Window & typeof globalThis;
+    inLayer(".nol-link-reference-card-link").dispatchEvent(new view.PointerEvent("auxclick", { bubbles: true, cancelable: true, button: 1 }));
+
+    expect(gestures).toEqual([LinkGesture.Middle]);
   });
 
   it("pins a hovered popover from a press in it", async () => {
