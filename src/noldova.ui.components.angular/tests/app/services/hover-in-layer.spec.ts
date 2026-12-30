@@ -144,8 +144,9 @@ describe("What the pointer opens, in the app's layer", () => {
 
   it.each(panes)("keeps the pane of the %s while the pointer rests on a part the layer's own document made", async (name, pane) => {
     await hoverAsync(name);
+    const { left, top, width, height } = inLayer(pane).getBoundingClientRect();
     const icon = inLayer(pane).appendChild(layer.document.createElement("i"));
-    icon.style.cssText = "position: absolute; inset: 0;";
+    icon.style.cssText = `position: fixed; left: ${left}px; top: ${top}px; width: ${width}px; height: ${height}px;`;
     const isBelow = inLayer(pane).getBoundingClientRect().top + layer.frame.getBoundingClientRect().top > host(name).getBoundingClientRect().top;
     leave(host(name), isBelow);
     send(icon, "pointermove", !isBelow);
