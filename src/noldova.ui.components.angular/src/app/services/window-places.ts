@@ -8,7 +8,7 @@
 
 import "@noldova/context.core";
 
-import { DomNode } from "../models/dom-node.js";
+import { DomType } from "../models/dom-type.js";
 import type { OverlayLayers } from "./overlay-layers.js";
 
 // Where things stand in the window, whether the page holds them or the app's layer does.
@@ -29,7 +29,7 @@ export class WindowPlaces {
   // Of an event an element hears itself. One the layer told the page of already has the window's place.
   public pointOf(event: MouseEvent): DOMPoint {
     const at = event.currentTarget;
-    const corner = Object.isNull(this.layers) || !DomNode.isElement(at) ? new DOMPoint() : this.layers.cornerOf(at);
+    const corner = Object.isNull(this.layers) || !DomType.is(at, Element) ? new DOMPoint() : this.layers.cornerOf(at);
     return new DOMPoint(event.clientX - corner.x, event.clientY - corner.y);
   }
 

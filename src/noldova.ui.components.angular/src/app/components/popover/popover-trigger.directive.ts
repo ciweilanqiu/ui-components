@@ -21,8 +21,8 @@ import { PopoverOpening } from "../../enums/popover-opening.js";
 import type { ITimeSource } from "../../interfaces/i-time-source.js";
 import { ClockTokens } from "../../models/clock-tokens.js";
 import { ComposingKey } from "../../models/composing-key.js";
-import { DomEvent } from "../../models/dom-event.js";
 import { DomNode } from "../../models/dom-node.js";
+import { DomType } from "../../models/dom-type.js";
 import { KeyboardStops } from "../../models/keyboard-stops.js";
 import { OverlayAnchoring } from "../../models/overlay-anchoring.js";
 import { OverlayLayerTokens } from "../../models/overlay-layer-tokens.js";
@@ -165,7 +165,7 @@ export class PopoverTriggerDirective {
     if (!this.isHeldByFocus || this.isPinned || Object.isNull(pane))
       return;
     const target = event.relatedTarget;
-    if (!(DomNode.isElement(target) && this.origins.leadsTo(target, [this.host, pane.element])))
+    if (!(DomType.is(target, Element) && this.origins.leadsTo(target, [this.host, pane.element])))
       this.close();
   }
 
@@ -218,7 +218,7 @@ export class PopoverTriggerDirective {
   private openOverlay(layerUse: OverlayLayerUse): AnchoredOverlay {
     const overlay = new AnchoredOverlay(this.injector, PopoverTriggerResources.popoverPaneClass, layerUse);
     overlay.outsidePointerEvents.subscribe(event => {
-      if (!(DomNode.isNode(event.target) && this.host.contains(event.target)))
+      if (!(DomType.is(event.target, Node) && this.host.contains(event.target)))
         this.close();
     });
     overlay.keydownEvents.subscribe(event => this.closeFromKeyboard(event, overlay.element));
@@ -277,11 +277,11 @@ export class PopoverTriggerDirective {
   private leave(event: PointerEvent, overlay: AnchoredOverlay, isFromTrigger: boolean): void {
     const target = event.relatedTarget;
     const toward = isFromTrigger ? overlay.element : this.host;
-    if (DomNode.isNode(target) && toward.contains(target))
+    if (DomType.is(target, Node) && toward.contains(target))
       return;
     const boxes = overlay.placedBoxes;
     const crosses = WindowPlaces.crosses(event, overlay.element, this.host);
-    if (!(crosses || DomNode.isNode(target)) || Object.isNull(boxes)) {
+    if (!(crosses || DomType.is(target, Node)) || Object.isNull(boxes)) {
       this.scheduleHide();
       return;
     }
@@ -296,7 +296,7 @@ export class PopoverTriggerDirective {
     if (crosses)
       this.cancelHide = this.timeSource.after(() => this.close(), WindowPlaces.handoverTime);
     const move = (moved: PointerEvent): void => {
-      if (DomNode.isNode(moved.target) && toward.contains(moved.target))
+      if (DomType.is(moved.target, Node) && toward.contains(moved.target))
         this.cancelPending();
       else if (!area.contains(this.places.pointOf(moved)))
         this.scheduleHide();
@@ -327,7 +327,7 @@ export class PopoverTriggerDirective {
   }
 
   private static isMouseClick(event: Event): boolean {
-    return DomEvent.isPointer(event) && !String.isNullOrEmpty(event.pointerType) && event.pointerType !== PopoverTriggerResources.touchPointerType;
+    return DomType.is(event, PointerEvent) && !String.isNullOrEmpty(event.pointerType) && event.pointerType !== PopoverTriggerResources.touchPointerType;
   }
 
   private static isLeaving(event: KeyboardEvent, pane: HTMLElement): boolean {

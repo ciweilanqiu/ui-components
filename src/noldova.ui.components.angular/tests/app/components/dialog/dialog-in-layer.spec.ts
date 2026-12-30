@@ -193,15 +193,16 @@ describe("Dialogs in the app's layer", () => {
     expect([counts(), layer.open.length, focusedIn(document), DomFixture.host(fixture).inert]).toEqual([[0, 0], 0, "opener", false]);
   });
 
-  it("keeps the focus where it is on a press on the ground", async () => {
+  it.each([["the layer", true], ["the page", false]])("keeps the focus where it is on a press on the ground in %s", async (_place, isCovered) => {
     await startAsync();
-    await coverAsync(true);
+    await coverAsync(isCovered);
     await openAsync();
-    shown(layer.document, ".hint").focus();
-    LayerPressFixture.press(shown(layer.document, ".nol-dialog-backdrop"));
+    const root = isCovered ? layer.document : document;
+    shown(root, ".hint").focus();
+    LayerPressFixture.press(shown(root, ".nol-dialog-backdrop"));
     await settledAsync();
 
-    expect([counts(), focusedIn(layer.document)]).toEqual([[0, 1], "hint"]);
+    expect([counts(), focusedIn(root)]).toEqual([isCovered ? [0, 1] : [1, 0], "hint"]);
   });
 
   it("shows a second dialog over the first, and gives the focus back to it and then to the page", async () => {

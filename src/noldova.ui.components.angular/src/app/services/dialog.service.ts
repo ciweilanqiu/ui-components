@@ -18,6 +18,7 @@ import type { ITimeSource } from "../interfaces/i-time-source.js";
 import { ClockTokens } from "../models/clock-tokens.js";
 import { DialogTokens } from "../models/dialog-tokens.js";
 import { DomNode } from "../models/dom-node.js";
+import { DomType } from "../models/dom-type.js";
 import { OverlayLayerTokens } from "../models/overlay-layer-tokens.js";
 import { LayeredDialog } from "./layered-dialog.js";
 import type { OverlayLayers } from "./overlay-layers.js";
@@ -146,7 +147,7 @@ export class DialogService {
     void getComputedStyle(backdrop).opacity;
     backdrop.style.removeProperty(DialogServiceResources.opacityProperty);
     backdrop.classList.remove(DialogServiceResources.backdropShowingClass);
-    const fade = backdrop.getAnimations().find(t => t instanceof CSSTransition && t.transitionProperty === DialogServiceResources.opacityProperty);
+    const fade = backdrop.getAnimations().find(t => DomType.is(t, CSSTransition) && t.transitionProperty === DialogServiceResources.opacityProperty);
     if (Object.isUndefined(fade)) {
       host.remove();
       return;
@@ -230,7 +231,7 @@ export class DialogService {
     if (!Object.isNull(focused) && focused !== focused.ownerDocument.body)
       return;
     for (const target of returns)
-      if (target instanceof HTMLElement && target !== this.document.body && target.isConnected && Object.isNull(target.closest(DialogServiceResources.inertSelector))) {
+      if (DomType.is(target, HTMLElement) && target !== this.document.body && target.isConnected && Object.isNull(target.closest(DialogServiceResources.inertSelector))) {
         this.focus.focusVia(target, Resources.programFocusOrigin);
         if (target.ownerDocument.activeElement === target)
           return;

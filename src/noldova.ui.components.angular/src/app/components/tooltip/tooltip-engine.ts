@@ -21,7 +21,7 @@ import type { IPopupTrigger } from "../../interfaces/i-popup-trigger.js";
 import type { ITooltipPointerOwner } from "../../interfaces/i-tooltip-pointer-owner.js";
 import type { ITooltipSource } from "../../interfaces/i-tooltip-source.js";
 import { ClockTokens } from "../../models/clock-tokens.js";
-import { DomNode } from "../../models/dom-node.js";
+import { DomType } from "../../models/dom-type.js";
 import { OverlayAnchoring } from "../../models/overlay-anchoring.js";
 import { OverlayLayerTokens } from "../../models/overlay-layer-tokens.js";
 import type { OverlaySide } from "../../models/overlay-side.js";
@@ -68,7 +68,7 @@ export class TooltipEngine implements ITooltipPointerOwner {
       return;
     if (this.isShown)
       event.preventDefault();
-    if (!this.isShown || !DomNode.isNode(event.target) || !this.host.contains(event.target))
+    if (!this.isShown || !DomType.is(event.target, Node) || !this.host.contains(event.target))
       this.hide();
   };
   private readonly name: WritableSignal<string> = signal(String.empty);
@@ -210,7 +210,7 @@ export class TooltipEngine implements ITooltipPointerOwner {
     const waiting = [...this.waiting];
     this.waiting.clear();
     for (const engine of waiting)
-      if (DomNode.isNode(target) && engine.host.contains(target))
+      if (DomType.is(target, Node) && engine.host.contains(target))
         engine.scheduleShow();
   }
 
@@ -335,7 +335,7 @@ export class TooltipEngine implements ITooltipPointerOwner {
 
   private static labelsOf(host: HTMLElement): HTMLElement[] {
     const ids = host.getAttribute(TooltipDirectiveResources.ariaLabelledByAttribute)?.split(DomResources.ariaIdSeparator) ?? [];
-    return ids.map(id => host.ownerDocument.getElementById(id)).filter(t => t instanceof HTMLElement);
+    return ids.map(id => host.ownerDocument.getElementById(id)).filter(t => DomType.is(t, HTMLElement));
   }
 
   private static isSame(message: string, name: string): boolean {
@@ -351,9 +351,9 @@ export class TooltipEngine implements ITooltipPointerOwner {
   }
 
   private static textOf(node: Node): string {
-    if (node instanceof Text)
+    if (DomType.is(node, Text))
       return node.data;
-    if (DomNode.isElement(node) && node.getAttribute(DomResources.ariaHiddenAttribute) === DomResources.trueValue)
+    if (DomType.is(node, Element) && node.getAttribute(DomResources.ariaHiddenAttribute) === DomResources.trueValue)
       return String.empty;
     return [...node.childNodes].map(t => TooltipEngine.textOf(t)).join(String.empty);
   }

@@ -10759,7 +10759,7 @@ export declare class MessageComponent {
    *   protected readonly blocks: readonly MessageBlock[] = [new MessageText("Right-click me.")];
    *
    *   protected openMenu(request: MessageMenuRequest): void {
-   *     if (request.event instanceof KeyboardEvent)
+   *     if ("key" in request.event)
    *       this.menu().openFromKeyboard(request.event, request.target);
    *     else
    *       this.menu().openAtPointer(request.event, request.target);

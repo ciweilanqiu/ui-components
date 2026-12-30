@@ -14,7 +14,7 @@ import "@noldova/context.core";
 import type { OverlayLayerUse } from "../enums/overlay-layer-use.js";
 import type { IOverlayLayer } from "../interfaces/i-overlay-layer.js";
 import type { ITimeSource } from "../interfaces/i-time-source.js";
-import { DomNode } from "../models/dom-node.js";
+import { DomType } from "../models/dom-type.js";
 import { LayerDescriptions } from "./layer-descriptions.js";
 import { LayerEvents } from "./layer-events.js";
 import type { LayerMoves } from "./layer-moves.js";
@@ -56,7 +56,7 @@ export class OverlayLayers {
   public focused(): Element | null {
     const layer = [...this.panes].find(t => t.isInLayer)?.root?.ownerDocument;
     const inLayer = layer?.activeElement;
-    return DomNode.isElement(inLayer) && inLayer !== layer?.body ? inLayer : this.document.activeElement;
+    return DomType.is(inLayer, Element) && inLayer !== layer?.body ? inLayer : this.document.activeElement;
   }
 
   public isInPage(element: Element): boolean {

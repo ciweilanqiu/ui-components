@@ -13,7 +13,7 @@ import "@noldova/context.core";
 
 import { Resources } from "../../../resources.js";
 import { ComposingKey } from "../../models/composing-key.js";
-import { DomNode } from "../../models/dom-node.js";
+import { DomType } from "../../models/dom-type.js";
 import type { IconName } from "../../models/icon-name.js";
 import { IconNames } from "../../models/icon-names.js";
 import { TextFieldComponent } from "../text-field/text-field.component.js";
@@ -138,7 +138,7 @@ export class IconChooserComponent implements FormValueControl<IconName | null> {
 
   protected leave(event: FocusEvent): void {
     const next = event.relatedTarget;
-    if (!(DomNode.isNode(next) && this.host.nativeElement.contains(next)))
+    if (!(DomType.is(next, Node) && this.host.nativeElement.contains(next)))
       this.touch.emit();
   }
 

@@ -29,7 +29,7 @@ import type { IVirtualListObserver } from "../../interfaces/i-virtual-list-obser
 import type { IVirtualRowContext } from "../../interfaces/i-virtual-row-context.js";
 import { ClockTokens } from "../../models/clock-tokens.js";
 import { DocumentTokens } from "../../models/document-tokens.js";
-import { DomNode } from "../../models/dom-node.js";
+import { DomType } from "../../models/dom-type.js";
 import { DrawnMeasures } from "../../models/drawn-measures.js";
 import { ElementVisibility } from "../../models/element-visibility.js";
 import { ElementZoom } from "../../models/element-zoom.js";
@@ -660,20 +660,20 @@ export class VirtualListComponent<T> {
       this.isPointerFocused.set(this.isPointing);
     }
     this.isPointing = false;
-    if (this.isFollowing() && DomNode.isElement(event.target) && this.list().nativeElement.contains(event.target))
+    if (this.isFollowing() && DomType.is(event.target, Element) && this.list().nativeElement.contains(event.target))
       this.holdFocused(event.target);
   }
 
   protected leave(event: FocusEvent): void {
     const { relatedTarget, target } = event;
-    if (DomNode.isNode(relatedTarget) && this.list().nativeElement.contains(relatedTarget))
+    if (DomType.is(relatedTarget, Node) && this.list().nativeElement.contains(relatedTarget))
       return;
-    if (DomNode.isNode(relatedTarget) && relatedTarget.isConnected) {
+    if (DomType.is(relatedTarget, Node) && relatedTarget.isConnected) {
       this.isFocused.set(false);
       return;
     }
     queueMicrotask(() => {
-      this.isFocused.set(DomNode.isNode(target) && !target.isConnected);
+      this.isFocused.set(DomType.is(target, Node) && !target.isConnected);
     });
   }
 
@@ -696,7 +696,7 @@ export class VirtualListComponent<T> {
     const item = cache.itemAt(index);
     if (this.isFeed()) {
       this.takePlaceAt(index);
-      if (DomNode.isElement(target) && this.takePress(index, target)) {
+      if (DomType.is(target, Element) && this.takePress(index, target)) {
         this.clicked = new VirtualListAnchor(index, this.scrollTop() - ledger.offsetOf(index));
         this.holdClick(!Object.isNull(target.closest(VirtualListResources.virtualListResizesRowLaterSelector)));
       }
@@ -898,7 +898,7 @@ export class VirtualListComponent<T> {
 
   private fillPressed(event: PointerEvent, signal: AbortSignal): void {
     const { target } = event;
-    const isOnLight = DomNode.isElement(target) && this.rows().some(t => t.light?.element.contains(target));
+    const isOnLight = DomType.is(target, Element) && this.rows().some(t => t.light?.element.contains(target));
     const { ledger } = this.state();
     const top = this.scrollTop();
     const isFilled = this.fillNow(this.lightKeys(t => ledger.offsetOf(t.index) + t.height > top && ledger.offsetOf(t.index) < top + this.viewHeight()));
@@ -1602,8 +1602,8 @@ export class VirtualListComponent<T> {
   }
 
   private answered(event: Event): void {
-    const row = event.composedPath().find(t => DomNode.isElement(t) && t.hasAttribute(Resources.virtualListRowAttribute));
-    if (DomNode.isElement(row) && this.clicked?.index === Number(row.getAttribute(Resources.virtualListRowAttribute)))
+    const row = event.composedPath().find(t => DomType.is(t, Element) && t.hasAttribute(Resources.virtualListRowAttribute));
+    if (DomType.is(row, Element) && this.clicked?.index === Number(row.getAttribute(Resources.virtualListRowAttribute)))
       this.holdClick(false);
   }
 
@@ -1924,7 +1924,7 @@ export class VirtualListComponent<T> {
         continue;
       const index = Number(target.getAttribute(Resources.virtualListRowAttribute));
       // A row drawn before its item came holds the estimate's height until the item is rendered into it, which isn't a measure of the row.
-      const isItem = !Object.isUndefined(cache.itemAt(index)) && !(target instanceof HTMLElement && target.style.height !== String.empty);
+      const isItem = !Object.isUndefined(cache.itemAt(index)) && !(DomType.is(target, HTMLElement) && target.style.height !== String.empty);
       this.isRowMeasured ||= isItem;
       hasLanded ||= isItem && !cache.isPlaced(index);
       if (isItem)

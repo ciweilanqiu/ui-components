@@ -19,6 +19,7 @@ import type { ITimeSource } from "../interfaces/i-time-source.js";
 import { ClockTokens } from "../models/clock-tokens.js";
 import { ContentMovedEvent } from "../models/content-moved-event.js";
 import { DomNode } from "../models/dom-node.js";
+import { DomType } from "../models/dom-type.js";
 import { ElementVisibility } from "../models/element-visibility.js";
 import type { OverlayAnchoring } from "../models/overlay-anchoring.js";
 import type { OverlayPlacement } from "../models/overlay-placement.js";
@@ -159,7 +160,7 @@ export class AnchoredOverlay {
     const focused = (): void => this.noteScroll();
     const scrolled = (event: Event): void => {
       const target = event.target;
-      if (!DomNode.isNode(target) || pane.contains(target))
+      if (!DomType.is(target, Node) || pane.contains(target))
         this.noteScroll();
       else if (target.contains(origin) && this.hasOriginMoved(origin))
         this.originLostValue.next();

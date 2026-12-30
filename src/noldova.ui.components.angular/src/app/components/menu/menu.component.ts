@@ -16,12 +16,12 @@ import "@noldova/context.core";
 
 import { DomResources } from "../../../dom-resources.js";
 import { DropdownRadius } from "../../enums/dropdown-radius.js";
+import { DomType } from "../../models/dom-type.js";
 import { MenuItemComponent } from "./menu-item.component.js";
 import { MenuNoteComponent } from "./menu-note.component.js";
 import { MenuOpensOnDirective } from "./menu-opens-on.directive.js";
 import { MenuRow } from "./menu-row.js";
 import { MenuResources } from "./menu.resources.js";
-import { DomNode } from "../../models/dom-node.js";
 
 @Component({
   selector: "nol-menu",
@@ -124,7 +124,7 @@ export class MenuComponent {
     const held: Element[] = [];
     const holdEnter = (event: MouseEvent): void => {
       event.stopPropagation();
-      if (DomNode.isElement(event.target))
+      if (DomType.is(event.target, Element))
         held.push(event.target);
     };
     const stop = (): void => {

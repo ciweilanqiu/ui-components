@@ -20,6 +20,7 @@ import type { IWindowFocus } from "../../interfaces/i-window-focus.js";
 import { ClockTokens } from "../../models/clock-tokens.js";
 import { DocumentTokens } from "../../models/document-tokens.js";
 import { DomNode } from "../../models/dom-node.js";
+import { DomType } from "../../models/dom-type.js";
 import type { LinkMenuEvent } from "../../models/link-menu-event.js";
 import type { LinkOpenEvent } from "../../models/link-open-event.js";
 import type { LinkReference } from "../../models/link-reference.js";
@@ -158,7 +159,7 @@ export class LinkReferenceChipComponent {
 
   protected leaveFocus(event: FocusEvent): void {
     const target = event.relatedTarget;
-    if (!DomNode.isNode(target) || this.overlay?.element.contains(target) !== true)
+    if (!DomType.is(target, Node) || this.overlay?.element.contains(target) !== true)
       this.hide();
   }
 
@@ -210,7 +211,7 @@ export class LinkReferenceChipComponent {
       const target = event.relatedTarget;
       if (!this.windowFocus.hasFocus())
         return;
-      if (!DomNode.isNode(target) || (!overlay.element.contains(target) && !this.host.contains(target)))
+      if (!DomType.is(target, Node) || (!overlay.element.contains(target) && !this.host.contains(target)))
         this.hide();
     });
   }
@@ -230,12 +231,12 @@ export class LinkReferenceChipComponent {
 
   private leave(event: PointerEvent, from: HTMLElement, toward: HTMLElement): void {
     const target = event.relatedTarget;
-    if (DomNode.isNode(target) && toward.contains(target))
+    if (DomType.is(target, Node) && toward.contains(target))
       return;
     const point = this.places.pointOf(event);
     const area = new PointerGraceArea(point, this.places.boxOf(from), this.places.boxOf(toward));
     const crosses = WindowPlaces.crosses(event, from, toward);
-    if (!(crosses || DomNode.isNode(target)) || !area.contains(point)) {
+    if (!(crosses || DomType.is(target, Node)) || !area.contains(point)) {
       this.hide();
       return;
     }
@@ -244,7 +245,7 @@ export class LinkReferenceChipComponent {
     if (crosses)
       this.cancelHide = this.timeSource.after(() => this.hide(), WindowPlaces.handoverTime);
     const move = (moved: PointerEvent): void => {
-      if (DomNode.isNode(moved.target) && toward.contains(moved.target))
+      if (DomType.is(moved.target, Node) && toward.contains(moved.target))
         this.cancelPending();
       else if (!area.contains(this.places.pointOf(moved)))
         this.hide();

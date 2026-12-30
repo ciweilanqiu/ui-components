@@ -6,7 +6,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import { DomNode } from "../../models/dom-node.js";
+import { DomType } from "../../models/dom-type.js";
 import type { PlacedBoxes } from "../../models/placed-boxes.js";
 import { PointerGraceArea } from "../../models/pointer-grace-area.js";
 import type { ITooltipPointerOwner } from "../../interfaces/i-tooltip-pointer-owner.js";
@@ -92,7 +92,7 @@ export class TooltipPointer {
     const point = TooltipPointer.pointOf(event);
     if (TooltipPointer.isPartOf(this.pane, event.target) && this.isOverControl(event))
       this.uncover();
-    const isOnPage = DomNode.isElement(event.target) && event.target.matches(TooltipDirectiveResources.embeddedPageSelector);
+    const isOnPage = DomType.is(event.target, Element) && event.target.matches(TooltipDirectiveResources.embeddedPageSelector);
     if (TooltipPointer.isPartOf(this.host, event.target)) {
       if (this.isInside || !Object.isNull(this.area))
         this.owner.keep();
@@ -192,7 +192,7 @@ export class TooltipPointer {
   }
 
   private static isPartOf(element: HTMLElement, target: EventTarget | null): boolean {
-    return DomNode.isNode(target) && element.contains(target);
+    return DomType.is(target, Node) && element.contains(target);
   }
 
   private static isIn(box: DOMRectReadOnly, point: DOMPoint): boolean {

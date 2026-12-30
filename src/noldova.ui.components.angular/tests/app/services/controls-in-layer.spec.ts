@@ -45,7 +45,7 @@ class ControlsFixture {
     <nol-dialog title="Send the notes" (dismissed)="controls.closed = controls.closed + 1">
       <textarea aria-label="Message" [nolMentionField]="candidates" [(nolMentionValue)]="controls.text"></textarea>
       <div role="tablist"><nol-tab label="Notes" [editing]="controls.isRenamed()" /></div>
-      <nol-address-bar label="Location" [segments]="segments" path="D:\\Notes" [canEdit]="controls.canEdit()" [keepsFocus]="true" />
+      <nol-address-bar label="Location" [segments]="segments" path="D:\\Notes" [childrenOf]="childrenOf" [canEdit]="controls.canEdit()" [keepsFocus]="true" />
       <nol-virtual-list class="messages" label="Messages" style="display: block; width: 20rem; height: 120px;" [kind]="feed" [source]="messages">
         <ng-template [nolVirtualRow]="messages" let-item let-labelId="labelId"><div [id]="labelId">{{ item }} {{ controls.note() }} <button type="button" class="reply">Reply</button></div></ng-template>
       </nol-virtual-list>
@@ -61,6 +61,7 @@ class ControlsDialogComponent {
   protected readonly feed: VirtualListKind = VirtualListKind.Feed;
   protected readonly candidates: readonly MentionCandidate[] = [new MentionCandidate("agent 7", "Chat")];
   protected readonly segments: readonly AddressSegment[] = [new AddressSegment("D:", "D:\\"), new AddressSegment("Notes", "D:\\Notes")];
+  protected readonly childrenOf = (): Promise<readonly AddressSegment[]> => Promise.resolve([]);
   protected readonly messages: ArrayVirtualListSource<string> = new ArrayVirtualListSource(Array.from({ length: 10 }, (_, t) => `Message ${t}`), t => t, 30);
   public readonly bar = viewChild.required(AddressBarComponent);
 }

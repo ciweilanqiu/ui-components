@@ -165,6 +165,13 @@ The CSS zoom around an element comes from `ElementZoom.of`, beside it, which giv
 The browser APIs check, `src/noldova.ui.components.angular/scripts/checks/browser-api-check.ts`, reads every TypeScript file under `src/noldova.ui.components.angular/src` and `src/noldova.ui.components.angular.docs/src` and fails on each line that names `checkVisibility` as a whole word, so a call, an optional call `?.()`, an indexed `["checkVisibility"]()` and a borrowed `.call(…)` alike, naming the file and line and what to call instead; specs and fixtures, which run in Chromium only, may still call it.
 Its Node.js test, `src/noldova.ui.components.angular/tests/node/browser-api-check.test.ts`, runs it over each of those forms.
 
+### Page classes
+
+An app's layer is a window of its own with its own classes, so what that window made, an event in it, a node it was the first to touch or an animation there, is no instance of the page's `Element` or `KeyboardEvent`.
+The kit therefore asks `DomType.is(value, HTMLElement)`, in `src/noldova.ui.components.angular/src/app/models/dom-type.ts`, which knows the classes of any window by their names.
+The page classes check, `src/noldova.ui.components.angular/scripts/checks/page-class-check.ts`, reads every TypeScript file under `src/noldova.ui.components.angular/src/app` and fails on each line with a bare `instanceof` and a browser's class of a node, an element, an event or an animation, naming the file and line.
+Its Node.js test, `src/noldova.ui.components.angular/tests/node/page-class-check.test.ts`, runs it over each kind.
+
 ### Icon font
 
 The icon font check, `src/noldova.ui.components.angular/scripts/checks/icon-font-check.ts`, fails when the installed `material-symbols` font, the script or the table of sizes that make the kit's icon font, the font itself or the docs site's font cut from it isn't the one the font's record names, so a new version of the icons can't leave the kit's copy behind; [the icon font's README](src/noldova.ui.components.angular/scripts/icon-font/README.md) says how it is made again.

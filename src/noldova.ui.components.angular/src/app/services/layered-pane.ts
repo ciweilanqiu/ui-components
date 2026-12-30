@@ -13,6 +13,7 @@ import "@noldova/context.core";
 import { OverlayLayerUse } from "../enums/overlay-layer-use.js";
 import type { IOverlayLayerHold } from "../interfaces/i-overlay-layer-hold.js";
 import { DomNode } from "../models/dom-node.js";
+import { DomType } from "../models/dom-type.js";
 import { ScrolledBox } from "../models/scrolled-box.js";
 import type { LayerEvents } from "./layer-events.js";
 import { LayeredPaneResources } from "./layered-pane.resources.js";
@@ -178,7 +179,7 @@ export class LayeredPane {
     if (host.hasAttribute(LayeredPaneResources.popoverAttribute) && this.overlay.hasAttached())
       host.showPopover();
     scrolled.forEach(t => t.restore());
-    if (focused instanceof HTMLElement)
+    if (DomType.is(focused, HTMLElement))
       focused.focus({ preventScroll: true });
   }
 }
