@@ -257,6 +257,27 @@
   }
 }
 
+/* Under forced colors every variant is drawn alike, so the pressed (toggle)
+   state can only be told apart by the Highlight fill / HighlightText face, as
+   the pressed toolbar button does. Disabled pressed buttons keep GrayText on
+   Canvas. */
+@media (forced-colors: active) {
+  :host([aria-pressed="true"]) {
+    --nol-button-edge: HighlightText;
+
+    color: HighlightText;
+    forced-color-adjust: none;
+    background-color: Highlight;
+  }
+
+  :host([aria-pressed="true"]:is(:disabled, [aria-disabled="true"])) {
+    --nol-button-edge: GrayText;
+
+    color: GrayText;
+    background-color: Canvas;
+  }
+}
+
 :host(.nol-button-busy) {
   --nol-progress: currentColor;
 
