@@ -74,6 +74,7 @@ export class TooltipPointer {
       this.cover(boxes);
     if (TooltipPointer.isPartOf(this.pane, event.target) && this.isOverControl(event))
       this.uncover();
+    const isOnPage = event.target instanceof Element && event.target.matches(TooltipDirectiveResources.embeddedPageSelector);
     if (TooltipPointer.isPartOf(this.host, event.target)) {
       if (this.isInside || !Object.isNull(this.area))
         this.owner.keep();
@@ -81,6 +82,8 @@ export class TooltipPointer {
       this.area = null;
     }
     else if (TooltipPointer.isIn(boxes.pane, event)) {
+      if (isOnPage)
+        this.cover(boxes);
       if (!this.isInside)
         this.enter();
     }
@@ -88,10 +91,25 @@ export class TooltipPointer {
       this.isInside = false;
       this.cover(boxes);
       this.cross(event, boxes.pane, boxes.origin);
+      this.limitCrossing(isOnPage);
       this.owner.release(event.target);
     }
-    else if (!Object.isNull(this.area) && !this.area.contains(TooltipPointer.pointOf(event)))
-      this.lose();
+    else if (!Object.isNull(this.area)) {
+      if (this.area.contains(TooltipPointer.pointOf(event)))
+        this.limitCrossing(isOnPage);
+      else
+        this.lose();
+    }
+  }
+
+  // A web page inside the page tells one pointerover and nothing more until the pointer leaves it, so the way across it has a time instead of a place.
+  private limitCrossing(isOnPage: boolean): void {
+    if (Object.isNull(this.area))
+      return;
+    if (isOnPage)
+      this.owner.loseUnlessBack();
+    else
+      this.owner.keep();
   }
 
   private enter(): void {

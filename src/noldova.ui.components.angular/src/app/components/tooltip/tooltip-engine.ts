@@ -191,6 +191,11 @@ export class TooltipEngine implements ITooltipPointerOwner {
     this.scheduleHide();
   }
 
+  // The pointer is between the host and the tooltip on a web page inside the page, which tells nothing of its way: it has a short time to arrive.
+  public loseUnlessBack(): void {
+    this.scheduleHide(TooltipDirectiveResources.tooltipCrossingDelay);
+  }
+
   public release(target: EventTarget | null): void {
     const waiting = [...this.waiting];
     this.waiting.clear();
@@ -234,9 +239,9 @@ export class TooltipEngine implements ITooltipPointerOwner {
     this.listenWhileActive();
   }
 
-  private scheduleHide(): void {
+  private scheduleHide(delay: number = TooltipDirectiveResources.tooltipHideDelay): void {
     this.cancelPending();
-    this.cancelHide = this.timeSource.after(() => this.hide(), TooltipDirectiveResources.tooltipHideDelay);
+    this.cancelHide = this.timeSource.after(() => this.hide(), delay);
     this.listenWhileActive();
   }
 
