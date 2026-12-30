@@ -8,6 +8,7 @@
 
 export class TooltipDirectiveResources {
   public static readonly tooltipHideDelay: number = 0;
+  public static readonly tooltipCrossingDelay: number = 300;
   public static readonly tooltipPaneClass: string = "nol-tooltip-pane";
   public static readonly tooltipTextInput: string = "text";
   public static readonly tooltipDescriptionInput: string = "description";

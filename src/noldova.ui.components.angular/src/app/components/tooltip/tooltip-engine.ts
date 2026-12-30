@@ -201,6 +201,11 @@ export class TooltipEngine implements ITooltipPointerOwner {
     this.scheduleHide(WindowPlaces.handoverTime);
   }
 
+  // The pointer is between the host and the tooltip on a web page inside the page, which tells nothing of its way: it has a short time to arrive.
+  public loseUnlessBack(): void {
+    this.scheduleHide(TooltipDirectiveResources.tooltipCrossingDelay);
+  }
+
   public release(target: EventTarget | null): void {
     const waiting = [...this.waiting];
     this.waiting.clear();

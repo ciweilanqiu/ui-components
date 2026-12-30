@@ -14,6 +14,7 @@ export interface ITooltipPointerOwner {
   keep(): void;
   lose(): void;
   pass(): void;
+  loseUnlessBack(): void;
   release(target: EventTarget | null): void;
   press(): void;
 }

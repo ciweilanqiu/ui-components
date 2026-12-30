@@ -319,7 +319,7 @@ describe("TooltipDirective", () => {
           cover.style.cssText = "position: fixed; inset: 0;";
           anchor().dispatchEvent(new PointerEvent("pointerleave", { relatedTarget: cover, clientX: point.x, clientY: point.y }));
         });
-        const isShownAfterLeave = tooltip() !== null;
+        const isShownAfterLeave = !Object.isNull(tooltip());
         await pointAsync(new DOMPoint(point.x, point.y + gap() * 20));
         await DomChangeFixture.untilAsync(() => expect(tooltip()).toBeNull());
 
@@ -620,7 +620,7 @@ describe("TooltipDirective", () => {
       host.isTruncatedOnly.set(true);
     });
     await fixture.whenStable();
-    const isKept = tooltip() !== null;
+    const isKept = !Object.isNull(tooltip());
 
     update(() => {
       host.width.set("auto");
@@ -851,7 +851,7 @@ describe("TooltipDirective on a control that opens a popover or a menu", () => {
 
       await userEvent.keyboard("{Escape}");
       await fixture.whenStable();
-      const isClosed = document.querySelector(".cdk-overlay-container .opened") === null;
+      const isClosed = Object.isNull(document.querySelector(".cdk-overlay-container .opened"));
       leave(name);
 
       expect([before, opening, returned, asked, isClosed, rest(name)]).toEqual([text, undefined, undefined, undefined, true, text]);
@@ -1003,17 +1003,45 @@ describe("TooltipDirective over what lies under it", () => {
       const tooltip = box();
       const y = tooltip.top + tooltip.height / 2;
       const seen: unknown[] = [];
-      for (const point of [new DOMPoint(page.left + 6, y), new DOMPoint(page.left + 6, tooltip.top - 3), new DOMPoint(page.left + 26, y)]) {
+      for (const point of [new DOMPoint(page.left + 6, y), new DOMPoint(page.left + 6, tooltip.top - 3), new DOMPoint(page.left + 26, y), new DOMPoint(page.left + 6, y), new DOMPoint(page.left + 22, y)]) {
         await pointAsync(point);
         const target = document.elementFromPoint(point.x, point.y);
-        seen.push([shown().length, target === menu, target?.closest(".nol-tooltip-pane") !== null]);
+        seen.push([shown().length, target === menu, !Object.isNullOrUndefined(target?.closest(".nol-tooltip-pane"))]);
       }
 
       expect(tooltip.right).toBeGreaterThan(page.left + 26);
-      expect(seen).toEqual([[1, true, false], [1, true, false], [1, false, true]]);
+      expect(seen).toEqual([[1, true, false], [1, true, false], [1, false, true], [1, true, false], [1, false, true]]);
+
+      await pointAsync(new DOMPoint(page.left + 22, tooltip.bottom + 2));
+      await DomChangeFixture.untilAsync(() => expect(shown()).toEqual([]));
     } finally {
       menu.remove();
     }
+  });
+
+  for (const distance of [1, 2, 3])
+    it(`hides when the pointer goes slowly from it onto the web page it lies over, by ${distance}px, which tells nothing of the pointer's further way`, async () => {
+      await showAsync("above-page", "Reload the page");
+      const tooltip = box();
+      const x = element("page").getBoundingClientRect().left + 6;
+      await pointAsync(new DOMPoint(x, Math.floor(tooltip.bottom) - 2));
+      const on = shown();
+      await pointAsync(new DOMPoint(x, Math.ceil(tooltip.bottom) - 1 + distance));
+
+      await DomChangeFixture.untilAsync(() => expect(shown()).toEqual([]));
+      expect(on).toEqual(["Reload the page"]);
+    });
+
+  it("hides when the pointer goes from its control onto the web page between the two and stays there", async () => {
+    await showAsync("above-page", "Reload the page");
+    const page = element("page").getBoundingClientRect();
+    const point = new DOMPoint(page.left + 6, page.top + 2);
+    await pointAsync(new DOMPoint(point.x, element("above-page").getBoundingClientRect().bottom - 1));
+    const tooltip = box();
+    await pointAsync(point);
+
+    await DomChangeFixture.untilAsync(() => expect(shown()).toEqual([]));
+    expect([point.y < tooltip.top, document.elementFromPoint(point.x, point.y) === element("page")]).toEqual([true, true]);
   });
 
   it("stays while the pointer is on it over a web page inside the page, lets go of the pointer beside that page, and hides once the pointer leaves it for that page", async () => {
@@ -1025,7 +1053,7 @@ describe("TooltipDirective over what lies under it", () => {
     for (const x of [page.left + 6, page.left + 12, page.left - 6, page.left - 12]) {
       await pointAsync(new DOMPoint(x, y));
       const target = document.elementFromPoint(x, y);
-      seen.push([shown(), target === element("beside-page"), target?.closest(".nol-tooltip-pane") !== null]);
+      seen.push([shown(), target === element("beside-page"), !Object.isNullOrUndefined(target?.closest(".nol-tooltip-pane"))]);
     }
     await pointAsync(new DOMPoint(page.left + 6, y));
     await pointAsync(new DOMPoint(page.left + 6, tooltip.bottom + 60));

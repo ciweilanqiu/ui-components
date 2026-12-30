@@ -17371,10 +17371,12 @@ export declare class TooltipComponent {
 /**
  * Shows a tooltip for its host element, `nolTooltip`: when the pointer rests
  * on the host or the host gets focus from the keyboard. It hides when the
- * pointer leaves both the host and the tooltip, on a press on the host, on
- * Escape, when the host loses focus, when the host is hidden or scrolled
- * away, and when a dialog opens, so the dialog's first Escape is the
- * dialog's own. On a host that also opens a popover, a menu or a context
+ * pointer leaves both the host and the tooltip, on a press on the host or
+ * under the tooltip, on Escape, when the host loses focus, when the host is
+ * hidden or scrolled away, and when a dialog opens, so the dialog's first
+ * Escape is the dialog's own. The tooltip takes no press, click or turn of
+ * the wheel, which go to what lies under it, and its text can't be
+ * selected. On a host that also opens a popover, a menu or a context
  * menu, it hides when that one opens and doesn't show while it's open, so
  * the first Escape closes the popover or menu; a menu row's stays beside the
  * submenu the row opens. Another control's popover or menu hides it only by
