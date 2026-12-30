@@ -16,6 +16,12 @@ export class TooltipDirectiveResources {
   public static readonly tooltipNameSensitivity: Intl.CollatorOptions["sensitivity"] = "accent";
   public static readonly ariaLabelAttribute: string = "aria-label";
   public static readonly ariaLabelledByAttribute: string = "aria-labelledby";
+  public static readonly embeddedPageSelector: string = "iframe, webview, object, embed";
+  public static readonly coverElement: "div" = "div";
   public static readonly truncationSelector: string = "[data-truncates]";
   public static readonly keyboardFocusedSelector: string = ":focus-visible";
+
+  public static formatCoverStyle(part: DOMRectReadOnly): string {
+    return `position: fixed; left: ${part.left}px; top: ${part.top}px; width: ${part.width}px; height: ${part.height}px; pointer-events: auto;`;
+  }
 }
