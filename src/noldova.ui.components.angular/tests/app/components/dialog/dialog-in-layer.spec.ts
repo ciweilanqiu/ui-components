@@ -205,6 +205,18 @@ describe("Dialogs in the app's layer", () => {
     expect([counts(), focusedIn(root)]).toEqual([isCovered ? [0, 1] : [1, 0], "hint"]);
   });
 
+  it("takes the focus back into the dialog in the layer on a press on the ground while nothing has it", async () => {
+    await startAsync();
+    await coverAsync(true);
+    await openAsync();
+    (layer.document.activeElement as HTMLElement).blur();
+    const before = layer.document.activeElement?.tagName;
+    LayerPressFixture.press(shown(layer.document, ".nol-dialog-backdrop"));
+    await settledAsync();
+
+    expect([before, layer.document.activeElement?.closest(".cdk-overlay-pane")?.querySelector("nol-dialog") ?? null]).toEqual(["BODY", layer.document.querySelector("nol-dialog")]);
+  });
+
   it("shows a second dialog over the first, and gives the focus back to it and then to the page", async () => {
     await startAsync();
     await coverAsync(true);
