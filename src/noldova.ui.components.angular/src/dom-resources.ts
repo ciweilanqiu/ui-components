@@ -35,6 +35,12 @@ export class DomResources {
 
   public static readonly pointermoveEvent: "pointermove" = "pointermove";
 
+  public static readonly pointerOverEvent: "pointerover" = "pointerover";
+
+  public static readonly pointerOutEvent: "pointerout" = "pointerout";
+
+  public static readonly pointerDownEvent: "pointerdown" = "pointerdown";
+
   public static readonly trueValue: string = "true";
 
   public static readonly contentMovedEvent: string = "nol-content-moved";

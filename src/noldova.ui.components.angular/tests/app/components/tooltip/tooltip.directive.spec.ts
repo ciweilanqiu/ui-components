@@ -105,6 +105,27 @@ class TooltipPairHostComponent {
 }
 
 @Component({
+  imports: [TooltipDirective],
+  template: `
+    <div style="position: fixed; top: 200px; left: 300px; display: grid; gap: 2px;">
+      <button type="button" class="first" style="width: 24px; height: 24px; padding: 0; border: 0;" nolTooltip="Stage the first" [nolTooltipSide]="below" (click)="click('first')"></button>
+      <button type="button" class="second" style="width: 24px; height: 24px; padding: 0; border: 0;" nolTooltip="Stage the second" [nolTooltipSide]="below" (click)="click('second')"></button>
+    </div>
+    <button type="button" class="above-page" style="position: fixed; top: 300px; left: 288px; width: 24px; height: 24px; padding: 0; border: 0;" nolTooltip="Reload the page" [nolTooltipSide]="below"></button>
+    <div class="beside-page" style="position: fixed; top: 326px; left: 100px; width: 200px; height: 150px;"></div>
+    <iframe class="page" title="Page" srcdoc="Page" style="position: fixed; top: 326px; left: 300px; width: 200px; height: 150px; border: 0;"></iframe>
+  `
+})
+class TooltipRowsHostComponent {
+  public readonly below: OverlaySide = OverlaySide.below;
+  public readonly clicked = signal<readonly string[]>([]);
+
+  public click(name: string): void {
+    this.clicked.update(t => [...t, name]);
+  }
+}
+
+@Component({
   imports: [MenuComponent, MenuItemComponent, ContextMenuTriggerDirective, MenuTriggerDirective, PopoverDirective, PopoverTriggerDirective, TooltipDirective],
   template: `
     <div style="position: fixed; top: 300px; left: 400px; display: flex;">
@@ -298,7 +319,7 @@ describe("TooltipDirective", () => {
           cover.style.cssText = "position: fixed; inset: 0;";
           anchor().dispatchEvent(new PointerEvent("pointerleave", { relatedTarget: cover, clientX: point.x, clientY: point.y }));
         });
-        const isShownAfterLeave = tooltip() !== null;
+        const isShownAfterLeave = !Object.isNull(tooltip());
         await pointAsync(new DOMPoint(point.x, point.y + gap() * 20));
         await DomChangeFixture.untilAsync(() => expect(tooltip()).toBeNull());
 
@@ -599,7 +620,7 @@ describe("TooltipDirective", () => {
       host.isTruncatedOnly.set(true);
     });
     await fixture.whenStable();
-    const isKept = tooltip() !== null;
+    const isKept = !Object.isNull(tooltip());
 
     update(() => {
       host.width.set("auto");
@@ -830,7 +851,7 @@ describe("TooltipDirective on a control that opens a popover or a menu", () => {
 
       await userEvent.keyboard("{Escape}");
       await fixture.whenStable();
-      const isClosed = document.querySelector(".cdk-overlay-container .opened") === null;
+      const isClosed = Object.isNull(document.querySelector(".cdk-overlay-container .opened"));
       leave(name);
 
       expect([before, opening, returned, asked, isClosed, rest(name)]).toEqual([text, undefined, undefined, undefined, true, text]);
@@ -859,6 +880,188 @@ describe("TooltipDirective on a control that opens a popover or a menu", () => {
     await openedAsync();
 
     expect(rest("plain")).toBe("Split the group");
+  });
+});
+
+describe("TooltipDirective over what lies under it", () => {
+  let fixture: ComponentFixture<TooltipRowsHostComponent>;
+
+  beforeEach(async () => {
+    AppearanceFixture.apply();
+    TestBed.configureTestingModule({ providers: [TooltipFixture.atOnce] });
+    fixture = TestBed.createComponent(TooltipRowsHostComponent);
+    fixture.detectChanges();
+    await fixture.whenStable();
+  });
+
+  afterEach(() => {
+    fixture.destroy();
+    AppearanceFixture.reset();
+  });
+
+  function element(name: string): HTMLElement {
+    return DomFixture.one(DomFixture.host(fixture), `.${name}`);
+  }
+
+  function shown(): string[] {
+    return [...document.querySelectorAll<HTMLElement>(".cdk-overlay-container nol-tooltip")].map(t => t.textContent?.trim() ?? String.empty);
+  }
+
+  function box(): DOMRect {
+    return DomFixture.one(document, ".cdk-overlay-container nol-tooltip").getBoundingClientRect();
+  }
+
+  function centre(name: string): DOMPoint {
+    const target = element(name).getBoundingClientRect();
+    return new DOMPoint(target.left + target.width / 2, target.top + target.height / 2);
+  }
+
+  async function pointAsync(point: DOMPointReadOnly): Promise<void> {
+    await userEvent.hover(document.documentElement, { position: { x: point.x, y: point.y } });
+    await new Promise(resolve => requestAnimationFrame(resolve));
+  }
+
+  async function showAsync(name: string, text: string): Promise<void> {
+    await pointAsync(centre(name));
+    await DomChangeFixture.untilAsync(() => expect(shown()).toEqual([text]));
+    await LayoutSettleFixture.settledAsync("the tooltip's place", () => JSON.stringify(box()), () => new Promise<void>(resolve => requestAnimationFrame(() => resolve())));
+  }
+
+  for (const moves of [1, 2, 4, 8, 13])
+    it(`lets a pointer that goes from one row's button to the next one's in ${moves} ${moves === 1 ? "move" : "moves"} reach and click it`, async () => {
+      await showAsync("first", "Stage the first");
+      const from = centre("first");
+      const to = centre("second");
+      const tooltip = box();
+      for (let move = 1; move <= moves; move++)
+        await pointAsync(new DOMPoint(from.x, from.y + (to.y - from.y) * move / moves));
+      const reached = document.elementFromPoint(to.x, to.y);
+      await userEvent.click(document.documentElement, { position: { x: to.x, y: to.y } });
+      await DomChangeFixture.untilAsync(() => expect(shown()).toEqual([]));
+
+      expect([to.y > tooltip.top, to.y < tooltip.bottom]).toEqual([true, true]);
+      expect([reached === element("second"), fixture.componentInstance.clicked()]).toEqual([true, ["second"]]);
+    });
+
+  it("stays while the pointer is on it, over the next row's button, whose own tooltip shows once the pointer leaves it and is still on that button", async () => {
+    await showAsync("first", "Stage the first");
+    const to = centre("second");
+    const seen: string[][] = [];
+    for (const x of [to.x, to.x + 3, to.x - 3]) {
+      await pointAsync(new DOMPoint(x, to.y));
+      seen.push(shown());
+    }
+    await pointAsync(new DOMPoint(to.x, (element("second").getBoundingClientRect().top + box().top) / 2));
+    await DomChangeFixture.untilAsync(() => expect(shown()).toEqual(["Stage the second"]));
+
+    expect(seen).toEqual([["Stage the first"], ["Stage the first"], ["Stage the first"]]);
+  });
+
+  it("opens no tooltip of a button the pointer left again while it was on the first one's tooltip", async () => {
+    await showAsync("first", "Stage the first");
+    const to = centre("second");
+    const tooltip = box();
+    await pointAsync(to);
+    await pointAsync(new DOMPoint(tooltip.right - 2, to.y));
+    const kept = shown();
+    await pointAsync(new DOMPoint(tooltip.right + 60, to.y));
+    await DomChangeFixture.untilAsync(() => expect(shown()).toEqual([]));
+
+    expect(kept).toEqual(["Stage the first"]);
+  });
+
+  it("stays, shown for the keyboard's focus, while the pointer comes onto it over the next row's button, and hides once the pointer leaves both", async () => {
+    TestBed.inject(FocusMonitor).focusVia(element("first"), "keyboard");
+    await DomChangeFixture.untilAsync(() => expect(shown()).toEqual(["Stage the first"]));
+    const to = centre("second");
+    const tooltip = box();
+    await pointAsync(new DOMPoint(tooltip.right + 60, to.y));
+    const away = shown();
+    await pointAsync(to);
+    const on = shown();
+    await pointAsync(new DOMPoint(tooltip.right + 60, to.y));
+    await DomChangeFixture.untilAsync(() => expect(shown()).toEqual([]));
+
+    expect([away, on]).toEqual([["Stage the first"], ["Stage the first"]]);
+  });
+
+  it("hides when the pointer leaves the page from it", async () => {
+    await showAsync("first", "Stage the first");
+    const to = centre("second");
+    await pointAsync(to);
+    element("second").dispatchEvent(new PointerEvent("pointerout", { bubbles: true, relatedTarget: null, clientX: to.x, clientY: to.y }));
+
+    await DomChangeFixture.untilAsync(() => expect(shown()).toEqual([]));
+  });
+
+  it("lets a press reach a control that lies over a web page inside the page, and takes the pointer again beside it", async () => {
+    const page = element("page").getBoundingClientRect();
+    const menu = document.body.appendChild(document.createElement("button"));
+    menu.style.cssText = `position: fixed; top: ${page.top}px; left: ${page.left}px; width: 20px; height: 40px; padding: 0; border: 0;`;
+    try {
+      await showAsync("above-page", "Reload the page");
+      const tooltip = box();
+      const y = tooltip.top + tooltip.height / 2;
+      const seen: unknown[] = [];
+      for (const point of [new DOMPoint(page.left + 6, y), new DOMPoint(page.left + 6, tooltip.top - 3), new DOMPoint(page.left + 26, y), new DOMPoint(page.left + 6, y), new DOMPoint(page.left + 22, y)]) {
+        await pointAsync(point);
+        const target = document.elementFromPoint(point.x, point.y);
+        seen.push([shown().length, target === menu, !Object.isNullOrUndefined(target?.closest(".nol-tooltip-pane"))]);
+      }
+
+      expect(tooltip.right).toBeGreaterThan(page.left + 26);
+      expect(seen).toEqual([[1, true, false], [1, true, false], [1, false, true], [1, true, false], [1, false, true]]);
+
+      await pointAsync(new DOMPoint(page.left + 22, tooltip.bottom + 2));
+      await DomChangeFixture.untilAsync(() => expect(shown()).toEqual([]));
+    } finally {
+      menu.remove();
+    }
+  });
+
+  for (const distance of [1, 2, 3])
+    it(`hides when the pointer goes slowly from it onto the web page it lies over, by ${distance}px, which tells nothing of the pointer's further way`, async () => {
+      await showAsync("above-page", "Reload the page");
+      const tooltip = box();
+      const x = element("page").getBoundingClientRect().left + 6;
+      await pointAsync(new DOMPoint(x, Math.floor(tooltip.bottom) - 2));
+      const on = shown();
+      await pointAsync(new DOMPoint(x, Math.ceil(tooltip.bottom) - 1 + distance));
+
+      await DomChangeFixture.untilAsync(() => expect(shown()).toEqual([]));
+      expect(on).toEqual(["Reload the page"]);
+    });
+
+  it("hides when the pointer goes from its control onto the web page between the two and stays there", async () => {
+    await showAsync("above-page", "Reload the page");
+    const page = element("page").getBoundingClientRect();
+    const point = new DOMPoint(page.left + 6, page.top + 2);
+    await pointAsync(new DOMPoint(point.x, element("above-page").getBoundingClientRect().bottom - 1));
+    const tooltip = box();
+    await pointAsync(point);
+
+    await DomChangeFixture.untilAsync(() => expect(shown()).toEqual([]));
+    expect([point.y < tooltip.top, document.elementFromPoint(point.x, point.y) === element("page")]).toEqual([true, true]);
+  });
+
+  it("stays while the pointer is on it over a web page inside the page, lets go of the pointer beside that page, and hides once the pointer leaves it for that page", async () => {
+    await showAsync("above-page", "Reload the page");
+    const tooltip = box();
+    const page = element("page").getBoundingClientRect();
+    const y = tooltip.top + tooltip.height / 2;
+    const seen: unknown[] = [];
+    for (const x of [page.left + 6, page.left + 12, page.left - 6, page.left - 12]) {
+      await pointAsync(new DOMPoint(x, y));
+      const target = document.elementFromPoint(x, y);
+      seen.push([shown(), target === element("beside-page"), !Object.isNullOrUndefined(target?.closest(".nol-tooltip-pane"))]);
+    }
+    await pointAsync(new DOMPoint(page.left + 6, y));
+    await pointAsync(new DOMPoint(page.left + 6, tooltip.bottom + 60));
+    await DomChangeFixture.untilAsync(() => expect(shown()).toEqual([]));
+
+    const text = ["Reload the page"];
+    expect([tooltip.left < page.left - 12, tooltip.right > page.left + 12, y > page.top]).toEqual([true, true, true]);
+    expect(seen).toEqual([[text, false, true], [text, false, true], [text, true, false], [text, true, false]]);
   });
 });
 
@@ -918,14 +1121,13 @@ describe("TooltipDirective beside another", () => {
     expect([waiting, shown(), isAboveAndCentred("shell")]).toEqual([[["New terminal"], 1], ["Choose a shell"], [true, true]]);
   });
 
-  it("waits out its hide delay, as for a pointer leaving away from both, when a pointer leaves its pane after it closed", () => {
+  it("waits out its hide delay, as for a pointer leaving away from both, when a pointer leaves its control after it closed", () => {
     button("new").dispatchEvent(new PointerEvent("pointerenter"));
     source.advance(500);
-    const pane = DomFixture.present(DomFixture.one(document, ".cdk-overlay-container nol-tooltip").parentElement);
     fixture.componentInstance.tooltips()[0]?.hide();
     const waiting = source.timerCount;
 
-    pane.dispatchEvent(new PointerEvent("pointerleave", { relatedTarget: document.body }));
+    button("new").dispatchEvent(new PointerEvent("pointerleave", { relatedTarget: document.body }));
 
     expect([source.timerCount - waiting, shown()]).toEqual([1, []]);
   });
