@@ -18,13 +18,14 @@ import { OverlayAlignment } from "../../enums/overlay-alignment.js";
 import { OverlayLayerUse } from "../../enums/overlay-layer-use.js";
 import type { ITimeSource } from "../../interfaces/i-time-source.js";
 import type { IPopupTrigger } from "../../interfaces/i-popup-trigger.js";
+import type { ITooltipPointerOwner } from "../../interfaces/i-tooltip-pointer-owner.js";
 import type { ITooltipSource } from "../../interfaces/i-tooltip-source.js";
 import { ClockTokens } from "../../models/clock-tokens.js";
 import { DomNode } from "../../models/dom-node.js";
 import { OverlayAnchoring } from "../../models/overlay-anchoring.js";
 import { OverlayLayerTokens } from "../../models/overlay-layer-tokens.js";
 import type { OverlaySide } from "../../models/overlay-side.js";
-import { PointerGraceArea } from "../../models/pointer-grace-area.js";
+import type { PlacedBoxes } from "../../models/placed-boxes.js";
 import { TooltipTokens } from "../../models/tooltip-tokens.js";
 import { AnchoredOverlay } from "../../services/anchored-overlay.js";
 import { HoverPopoverTracker } from "../../services/hover-popover-tracker.js";
@@ -33,13 +34,13 @@ import { TooltipPace } from "../../services/tooltip-pace.js";
 import { WindowPlaces } from "../../services/window-places.js";
 import { DomResources } from "../../../dom-resources.js";
 import { TooltipDirectiveResources } from "./tooltip-directive.resources.js";
-import { TooltipGrace } from "./tooltip-grace.js";
+import { TooltipPointer } from "./tooltip-pointer.js";
 import { TooltipComponent } from "./tooltip.component.js";
 
 // What a tooltip directive does for its host: it shows the tooltip on hover and keyboard focus, at the shared pace, describes the host with its
 // text, and hides it again. TooltipDirective builds one at once; LazyTooltipDirective imports this file once it renders, so a website's start
 // holds none of the Angular CDK the tooltip needs. Built in the directive's injection context, it ends when the directive does.
-export class TooltipEngine {
+export class TooltipEngine implements ITooltipPointerOwner {
   private static readonly shown: WeakMap<Document, TooltipEngine> = new WeakMap();
 
   private readonly host: HTMLElement;
@@ -57,7 +58,8 @@ export class TooltipEngine {
   private readonly pace: TooltipPace = inject(TooltipPace);
   private cancelShow: (() => void) | null = null;
   private cancelHide: (() => void) | null = null;
-  private stopGrace: (() => void) | null = null;
+  private pointer: TooltipPointer | null = null;
+  private readonly waiting: Set<TooltipEngine> = new Set();
   private isListening: boolean = false;
   // Escape cancels a scheduled tooltip and hides a shown one when the key comes from outside its host; from inside, it only
   // keeps the key from closing what holds the host, as before.
@@ -147,6 +149,10 @@ export class TooltipEngine {
     return this.overlay?.isOpen ?? false;
   }
 
+  public get placedBoxes(): PlacedBoxes | null {
+    return this.overlay?.placedBoxes ?? null;
+  }
+
   public show(): void {
     this.cancelPending();
     if (!this.isShown && !this.declines())
@@ -163,18 +169,48 @@ export class TooltipEngine {
     this.listenWhileActive();
   }
 
+  // The pointer on a shown tooltip also lies on what is under it, whose own tooltip waits until the pointer leaves the shown one.
   public scheduleShow(): void {
     this.cancelPending();
-    if (!this.declines() || !this.pace.isWaiting)
+    const shown = TooltipEngine.shown.get(this.document);
+    if (shown !== this && shown?.pointer?.isOnTooltip === true)
+      shown.waiting.add(this);
+    else if (!this.declines() || !this.pace.isWaiting)
       this.cancelShow = this.pace.schedule(() => this.show(), TooltipEngine.shown.has(this.document), () => this.dropShow());
     this.listenWhileActive();
   }
 
   public leaveAnchor(event: PointerEvent): void {
-    if (Object.isNull(this.overlay) || !this.overlay.isOpen)
+    const boxes = this.placedBoxes;
+    const isPassing = !Object.isNull(this.overlay) && WindowPlaces.crosses(event, this.overlay.element, this.host);
+    if (Object.isNull(this.pointer) || Object.isNull(boxes) || (Object.isNull(event.relatedTarget) && !isPassing))
       this.scheduleHide();
     else
-      this.leave(event, this.overlay, true);
+      this.pointer.leaveHost(this.places.pointOf(event), boxes, isPassing);
+  }
+
+  public keep(): void {
+    this.cancelPending();
+  }
+
+  public lose(): void {
+    this.scheduleHide();
+  }
+
+  public pass(): void {
+    this.scheduleHide(WindowPlaces.handoverTime);
+  }
+
+  public release(target: EventTarget | null): void {
+    const waiting = [...this.waiting];
+    this.waiting.clear();
+    for (const engine of waiting)
+      if (DomNode.isNode(target) && engine.host.contains(target))
+        engine.scheduleShow();
+  }
+
+  public press(): void {
+    this.hide();
   }
 
   public dismiss(event: Event): void {
@@ -199,6 +235,7 @@ export class TooltipEngine {
     this.tooltip.setInput(TooltipDirectiveResources.tooltipDescriptionInput, this.source.description());
     this.tooltip.changeDetectorRef.detectChanges();
     overlay.reposition();
+    this.pointer = new TooltipPointer(this.document, this.host, overlay.element, this);
   }
 
   // Another host's schedule, or an opened tooltip, ended this one's waiting show.
@@ -207,9 +244,9 @@ export class TooltipEngine {
     this.listenWhileActive();
   }
 
-  private scheduleHide(): void {
+  private scheduleHide(delay: number = TooltipDirectiveResources.tooltipHideDelay): void {
     this.cancelPending();
-    this.cancelHide = this.timeSource.after(() => this.hide(), TooltipDirectiveResources.tooltipHideDelay);
+    this.cancelHide = this.timeSource.after(() => this.hide(), delay);
     this.listenWhileActive();
   }
 
@@ -232,8 +269,7 @@ export class TooltipEngine {
 
   private createOverlay(): AnchoredOverlay {
     const overlay = new AnchoredOverlay(this.injector, TooltipDirectiveResources.tooltipPaneClass, OverlayLayerUse.KeepingFocus);
-    overlay.element.addEventListener(DomResources.pointerLeaveEvent, event => this.leave(event, overlay, false));
-    overlay.detachments.subscribe(() => this.tooltip = null);
+    overlay.detachments.subscribe(() => this.forgetShown());
     overlay.originLost.subscribe(() => this.hide());
     this.overlay = overlay;
     return overlay;
@@ -265,31 +301,6 @@ export class TooltipEngine {
     return (parts.length === 0 ? [this.host] : parts).some(t => t.scrollWidth > t.clientWidth);
   }
 
-  private leave(event: PointerEvent, overlay: AnchoredOverlay, isFromAnchor: boolean): void {
-    const target = event.relatedTarget;
-    const toward = isFromAnchor ? overlay.element : this.host;
-    if (DomNode.isNode(target) && toward.contains(target))
-      return;
-    const boxes = overlay.placedBoxes;
-    const crosses = WindowPlaces.crosses(event, overlay.element, this.host);
-    if (!(crosses || DomNode.isNode(target)) || Object.isNull(boxes)) {
-      this.scheduleHide();
-      return;
-    }
-    const point = this.places.pointOf(event);
-    const area = isFromAnchor ? new PointerGraceArea(point, boxes.origin, boxes.pane) : new PointerGraceArea(point, boxes.pane, boxes.origin);
-    if (!area.contains(point)) {
-      this.scheduleHide();
-      return;
-    }
-    this.cancelPending();
-    // It may as well have left the window, which no later move would tell.
-    if (crosses)
-      this.cancelHide = this.timeSource.after(() => this.hide(), WindowPlaces.handoverTime);
-    const grace = new TooltipGrace(this.document, area, toward, () => this.cancelPending(), () => this.scheduleHide());
-    this.stopGrace = () => grace.stop();
-  }
-
   private watchName(names: MutationObserver): void {
     names.disconnect();
     names.observe(this.host, TooltipDirectiveResources.tooltipNameChanges);
@@ -303,13 +314,18 @@ export class TooltipEngine {
       TooltipEngine.shown.delete(this.document);
   }
 
+  private forgetShown(): void {
+    this.tooltip = null;
+    this.pointer?.stop();
+    this.pointer = null;
+    this.waiting.clear();
+  }
+
   private cancelPending(): void {
     this.cancelShow?.();
     this.cancelHide?.();
-    this.stopGrace?.();
     this.cancelShow = null;
     this.cancelHide = null;
-    this.stopGrace = null;
   }
 
   private static labelsOf(host: HTMLElement): HTMLElement[] {

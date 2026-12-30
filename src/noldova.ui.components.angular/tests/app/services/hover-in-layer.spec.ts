@@ -106,8 +106,13 @@ describe("What the pointer opens, in the app's layer", () => {
     const view = element.ownerDocument.defaultView as Window & typeof globalThis;
     const box = element.getBoundingClientRect();
     element.dispatchEvent(new view.PointerEvent(type, {
-      bubbles: type === "pointermove", composed: true, pointerType: "mouse", relatedTarget, clientX: box.left + box.width / 2, clientY: atBottom ? box.bottom - 1 : box.top + 1
+      bubbles: type === "pointermove" || type === "pointerout", composed: true, pointerType: "mouse", relatedTarget, clientX: box.left + box.width / 2, clientY: atBottom ? box.bottom - 1 : box.top + 1
     }));
+  }
+
+  function leave(element: HTMLElement, atBottom: boolean): void {
+    for (const type of ["pointerout", "pointerleave"])
+      send(element, type, atBottom);
   }
 
   async function hoverAsync(name: string): Promise<void> {
@@ -123,12 +128,12 @@ describe("What the pointer opens, in the app's layer", () => {
     const takesFocus = layer.open.map(t => t.takesFocus);
     const from = layer.open[0]?.from?.toJSON();
     const isBelow = inLayer(pane).getBoundingClientRect().top + layer.frame.getBoundingClientRect().top > host(name).getBoundingClientRect().top;
-    send(host(name), "pointerleave", isBelow);
+    leave(host(name), isBelow);
     const onWay = isShown(pane);
     send(inLayer(pane), "pointermove", !isBelow);
     time.advance(WindowPlaces.handoverTime);
     const over = isShown(pane);
-    send(inLayer(pane), "pointerleave", !isBelow);
+    leave(inLayer(pane), !isBelow);
     send(host(name), "pointermove", isBelow);
     send(host(name), "pointerenter", isBelow);
     time.advance(WindowPlaces.handoverTime);
@@ -142,7 +147,7 @@ describe("What the pointer opens, in the app's layer", () => {
     const icon = inLayer(pane).appendChild(layer.document.createElement("i"));
     icon.textContent = "i";
     const isBelow = inLayer(pane).getBoundingClientRect().top + layer.frame.getBoundingClientRect().top > host(name).getBoundingClientRect().top;
-    send(host(name), "pointerleave", isBelow);
+    leave(host(name), isBelow);
     send(icon, "pointermove", !isBelow);
     time.advance(WindowPlaces.handoverTime * 10);
 
@@ -175,7 +180,11 @@ describe("What the pointer opens, in the app's layer", () => {
     for (const isFromPane of [false, true]) {
       await hoverAsync(name);
       const isBelow = inLayer(pane).getBoundingClientRect().top + layer.frame.getBoundingClientRect().top > host(name).getBoundingClientRect().top;
-      send(isFromPane ? inLayer(pane) : host(name), "pointerleave", isFromPane !== isBelow);
+      leave(host(name), isBelow);
+      if (isFromPane) {
+        send(inLayer(pane), "pointermove", !isBelow);
+        leave(inLayer(pane), !isBelow);
+      }
       time.advance(WindowPlaces.handoverTime - 1);
       seen.push(isShown(pane));
       time.advance(1);
@@ -183,6 +192,30 @@ describe("What the pointer opens, in the app's layer", () => {
     }
 
     expect([seen, layer.open.length]).toEqual([[true, false, true, false], 0]);
+  });
+
+  it("hides the tooltip at once when the pointer goes on from it to another part of the page", async () => {
+    await hoverAsync("tip");
+    const isBelow = inLayer(".nol-tooltip-pane").getBoundingClientRect().top + layer.frame.getBoundingClientRect().top > host("tip").getBoundingClientRect().top;
+    leave(host("tip"), isBelow);
+    send(inLayer(".nol-tooltip-pane"), "pointermove", !isBelow);
+    leave(inLayer(".nol-tooltip-pane"), isBelow);
+    const onWay = isShown(".nol-tooltip-pane");
+    send(host("field"), "pointermove", true);
+    time.advance(0);
+
+    expect([onWay, isShown(".nol-tooltip-pane"), layer.open.length]).toEqual([true, false, 0]);
+  });
+
+  it("hides the tooltip on a press where it lies, which it doesn't take itself", async () => {
+    await hoverAsync("tip");
+    const box = inLayer(".nol-tooltip-pane").getBoundingClientRect();
+    const at = new DOMPoint(box.left + box.width / 2, box.top + box.height / 2);
+    const under = layer.document.elementFromPoint(at.x, at.y);
+    const view = layer.document.defaultView as Window & typeof globalThis;
+    under?.dispatchEvent(new view.PointerEvent("pointerdown", { bubbles: true, pointerType: "mouse", clientX: at.x, clientY: at.y }));
+
+    expect([under?.closest(".nol-tooltip-pane"), isShown(".nol-tooltip-pane")]).toEqual([null, false]);
   });
 
   it("takes the focus for a popover that a click opens, and gives it back with Escape", async () => {
@@ -226,7 +259,7 @@ describe("What the pointer opens, in the app's layer", () => {
     await hoverAsync("card");
     const view = layer.document.defaultView as Window & typeof globalThis;
     inLayer(".inside").dispatchEvent(new view.PointerEvent("click", { bubbles: true, pointerType: "mouse" }));
-    send(inLayer(".nol-popover-pane"), "pointerleave", false);
+    leave(inLayer(".nol-popover-pane"), false);
     time.advance(WindowPlaces.handoverTime);
     const isPinned = isShown(".nol-popover-pane");
     LayerPressFixture.press(layer.document.body);
