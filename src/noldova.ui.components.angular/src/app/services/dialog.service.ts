@@ -103,7 +103,7 @@ export class DialogService {
       layered?.close();
       this.returnFocus(focused, returns);
       if (this.dialog.openDialogs.every(t => earlier.includes(t)))
-        this.fadeOut(container, backdrop, shown);
+        this.fadeOut(container, backdrop, shown, !Object.isNull(layer));
     });
     return reference;
   }
@@ -120,16 +120,19 @@ export class DialogService {
     }, { capture: true });
   }
 
-  private fadeOut(container: HTMLElement, backdrop: HTMLElement, shown: string): void {
+  private fadeOut(container: HTMLElement, backdrop: HTMLElement, shown: string, wasInLayer: boolean): void {
     if (!container.isConnected)
+      return;
+    // The layer takes every press in the window while it shows anything, so the ground fades there only over a dialog that is still in it.
+    const lower = this.dialog.openDialogs.map(t => this.layered.get(t)?.root).findLast(t => !Object.isNullOrUndefined(t));
+    // A fade in the page would leave out what the layer covered, which gets bright at once, so the whole ground goes at once.
+    if (wasInLayer && Object.isNullOrUndefined(lower))
       return;
     const host = this.document.createElement(DialogServiceResources.backdropHostTag);
     host.classList.add(DialogServiceResources.overlayPopoverClass);
     backdrop.style.pointerEvents = DialogServiceResources.noPointerEvents;
     backdrop.style.opacity = shown;
     host.append(backdrop);
-    // The layer takes every press in the window while it shows anything, so the ground fades there only over a dialog that is still in it.
-    const lower = this.dialog.openDialogs.map(t => this.layered.get(t)?.root).findLast(t => !Object.isNullOrUndefined(t));
     if (Object.isNullOrUndefined(lower)) {
       host.popover = DialogServiceResources.manualPopover;
       container.append(host);

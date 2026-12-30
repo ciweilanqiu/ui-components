@@ -325,7 +325,7 @@ A control's own variables, which the code that uses it sets on the control's ele
 An overlay anchored to a control, such as a menu, a select list, a popover, a tooltip or a mention list, is placed for the size it has in the frame it first paints, and placed again before the next paint whenever a render changes its size.
 Where something the page can't cover lies over the window, such as a native view, an app can provide a layer above it with `provideOverlayLayer`, and the kit then shows a menu, a list, a popover, a tooltip or a link's card that touches a covered part in that layer, at the same place.
 A dialog goes there with its backdrop, over the whole window, as soon as any part of the window is covered.
-As it closes, its backdrop fades in the page, so the next press reaches what is below it and a native view shows at once without it; it fades in the layer only over a dialog that is still open there.
+As it closes, its whole backdrop goes at once, without a fade, so the next press reaches what is below it and no part of the window gets bright before the rest; it fades only over a dialog that is still open in the layer.
 A dialog that holds a web page or another frame, which would load again when it moves, stays in the page with everything opened from it: the code that opens it passes `OverlayLayerUse.Never`.
 Three sizes are shared by every list, so rows that do the same job look the same side by side:
 

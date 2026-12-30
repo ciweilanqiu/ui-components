@@ -5469,9 +5469,9 @@ export declare class DialogService {
    * the elements that dialog would return focus to. Its backdrop then
    * fades out with the overlay library's transition, from the opacity it
    * got to, taking no pointer meanwhile, and goes by the library's 500ms
-   * limit; after a dialog that the app's layer showed, it fades in the page,
-   * below what covers it; it goes at once when reduced motion is preferred,
-   * or when a dialog opened after it is still open.
+   * limit. It goes at once when reduced motion is preferred, when a dialog
+   * opened after it is still open, or when the app's layer showed the dialog
+   * and shows no dialog under it.
    *
    * @param component The component the dialog shows.
    * @param initialFocus A CSS selector of the element in the dialog that

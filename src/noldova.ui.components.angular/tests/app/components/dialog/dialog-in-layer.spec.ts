@@ -356,7 +356,7 @@ describe("Dialogs in the app's layer", () => {
     expect([counts(), focusedIn(document)]).toEqual([[1, 0], "again"]);
   });
 
-  it("fades its ground in the page as it closes, where it takes no press, and gives the layer back at once", async () => {
+  it("takes its whole ground away at once as it closes in the layer, and fades it in the page where nothing is covered", async () => {
     await startAsync();
     const left: unknown[] = [];
     for (const isCovered of [true, false]) {
@@ -364,15 +364,15 @@ describe("Dialogs in the app's layer", () => {
       await openAsync();
       shown(isCovered ? layer.document : document, ".nol-dialog-backdrop").getAnimations().forEach(t => t.finish());
       dialogs.close();
-      const ground = shown(document, ".nol-dialog-backdrop");
-      const opener = DomFixture.oneOf(DomFixture.host(fixture), ".opener", HTMLButtonElement).getBoundingClientRect();
-      left.push([layer.document.querySelectorAll(".nol-dialog-backdrop").length, layer.open.length, ground.getAnimations().length, placeInWindow(ground),
-        document.elementsFromPoint(opener.left + 5, opener.top + 5).includes(ground)]);
+      const grounds = [...document.querySelectorAll<HTMLElement>(".nol-dialog-backdrop")];
+      const opener = DomFixture.oneOf(DomFixture.host(fixture), ".opener", HTMLButtonElement);
+      const { left: x, top: y } = opener.getBoundingClientRect();
+      left.push([layer.document.querySelectorAll(".nol-dialog-backdrop").length, layer.open.length, grounds.map(t => [t.getAnimations().length, placeInWindow(t)]),
+        document.elementFromPoint(x + 5, y + 5) === opener]);
       await settledAsync();
     }
 
-    const expected = [0, 0, 1, [0, 0, window.innerWidth, window.innerHeight], false];
-    expect(left).toEqual([expected, expected]);
+    expect(left).toEqual([[0, 0, [], true], [0, 0, [[1, [0, 0, window.innerWidth, window.innerHeight]]], true]]);
   });
 
   it("fades an upper dialog's ground in the layer, over the dialog that is still there, which takes the next press", async () => {
